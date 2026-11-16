@@ -62,7 +62,13 @@ jobs:
           for module in . relaykit tokenkit; do
             (cd "$module" && go vet ./... && go build ./...)
           done
-      - name: Run root and module regression tests with real MySQL and PostgreSQL
+      - name: Run standard root and module regression suite
+        # Existing optional database suites require exclusive empty databases.
+        # Run them in their default environment, then exercise the customization
+        # against the real service databases in the dedicated steps below.
+        env:
+          TEST_MYSQL_DSN: ''
+          TEST_POSTGRES_DSN: ''
         run: make test
       - name: Require invite and CNY database tests to exist
         run: |
