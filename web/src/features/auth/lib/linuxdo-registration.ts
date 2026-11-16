@@ -67,7 +67,6 @@ export async function completeLinuxDORegistration(
       {
         skipAuthRefresh: true,
         skipBusinessError: true,
-        singleUseAuthorization: true,
       }
     ),
     'Failed to complete LinuxDO registration'

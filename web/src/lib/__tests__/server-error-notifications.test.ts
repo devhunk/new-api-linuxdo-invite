@@ -28,6 +28,7 @@ import { createElement, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { completeLinuxDORegistration } from '@/features/auth/lib/linuxdo-registration'
 import { saveModelPricing } from '@/features/model-pricing/api'
 import { useUpdateOption } from '@/features/system-settings/hooks/use-update-option'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -304,23 +305,23 @@ it.each([200, 401])(
       access_expires_at: 2_000_000_000,
     }
     const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
-    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(
-      function (this: XMLHttpRequest) {
-        Object.defineProperties(this, {
-          status: { value: refreshStatus, configurable: true },
-          statusText: { value: 'Refresh response', configurable: true },
-          responseText: {
-            value: JSON.stringify({
-              success: refreshStatus === 200,
-              data: fresh,
-            }),
-            configurable: true,
-          },
-          readyState: { value: 4, configurable: true },
-        })
-        this.onloadend?.(new ProgressEvent('loadend'))
-      }
-    )
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: refreshStatus, configurable: true },
+        statusText: { value: 'Refresh response', configurable: true },
+        responseText: {
+          value: JSON.stringify({
+            success: refreshStatus === 200,
+            data: fresh,
+          }),
+          configurable: true,
+        },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
     let requests = 0
     api.defaults.adapter = async (config) => {
       requests++
@@ -413,6 +414,29 @@ it('never refreshes or replays a failed single-use authorization request', async
   expect(notify.mock.calls.map(([message]) => message)).toEqual([
     'Proof rejected',
   ])
+})
+
+it('sends anonymous LinuxDO registration without requiring a separate login session', async () => {
+  useAuthStore.getState().auth.reset()
+  const adapter = vi.fn<AxiosAdapter>(async (config) => ({
+    data: {
+      success: false,
+      message: 'A valid LinuxDO invitation code is required',
+    },
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+  }))
+  api.defaults.adapter = adapter
+  const notify = vi.spyOn(toast, 'error').mockReturnValue('error')
+
+  await expect(
+    completeLinuxDORegistration('oauth-registration-token', 'invalid-code')
+  ).rejects.toThrow('A valid LinuxDO invitation code is required')
+
+  expect(adapter).toHaveBeenCalledTimes(1)
+  expect(notify).not.toHaveBeenCalled()
 })
 
 it('rejects an unsuccessful setting update so callers cannot proceed as if it saved, with one useful notification', async () => {
