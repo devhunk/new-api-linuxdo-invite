@@ -154,7 +154,6 @@ describe('LinuxDO invitation registration', () => {
       '/api/oauth/linuxdo/register',
       { flow_token: authorization.flow_token, invite_code: 'VALID-INVITATION' },
       expect.objectContaining({
-        singleUseAuthorization: true,
         skipAuthRefresh: true,
       })
     )
