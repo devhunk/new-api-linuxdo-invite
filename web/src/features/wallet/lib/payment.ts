@@ -111,6 +111,25 @@ export function isWaffoPancakePayment(paymentType: string): boolean {
   return paymentType === PAYMENT_TYPES.WAFFO_PANCAKE
 }
 
+/** CNY checkout is supported by Epay; other providers keep their legacy units. */
+export function isCnyPaymentType(paymentType: string): boolean {
+  return (
+    paymentType !== PAYMENT_TYPES.STRIPE &&
+    paymentType !== PAYMENT_TYPES.CREEM &&
+    paymentType !== PAYMENT_TYPES.WAFFO &&
+    paymentType !== PAYMENT_TYPES.WAFFO_PANCAKE
+  )
+}
+
+export function isValidCnyTopupAmount(amount: number): boolean {
+  return (
+    Number.isFinite(amount) &&
+    amount > 0 &&
+    Number.isSafeInteger(Math.round(amount * 100)) &&
+    Math.round(amount * 100) / 100 === amount
+  )
+}
+
 export interface PaymentProcessors {
   regular: (topupAmount: number, paymentType: string) => Promise<boolean>
   waffo: (topupAmount: number, payMethodIndex: number) => Promise<boolean>

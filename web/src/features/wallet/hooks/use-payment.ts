@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
@@ -35,6 +35,8 @@ import {
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
+  isCnyPaymentType,
+  isValidCnyTopupAmount,
   submitPaymentForm,
 } from '../lib'
 import type { AmountRequest, AmountResponse } from '../types'
@@ -62,8 +64,14 @@ const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
 export async function requestPaymentAmount(
   topupAmount: number,
   paymentType: string,
-  calculators: PaymentAmountCalculators = defaultPaymentAmountCalculators
+  calculators: PaymentAmountCalculators = defaultPaymentAmountCalculators,
+  topupCurrency?: 'CNY'
 ): Promise<number> {
+  if (topupCurrency === 'CNY') {
+    if (!isCnyPaymentType(paymentType) || !isValidCnyTopupAmount(topupAmount)) {
+      throw new Error(i18next.t('Invalid top-up amount'))
+    }
+  }
   let calculator = calculators.regular
   if (isStripePayment(paymentType)) {
     calculator = calculators.stripe
@@ -73,7 +81,11 @@ export async function requestPaymentAmount(
     calculator = calculators.waffoPancake
   }
 
-  const response = await calculator({ amount: topupAmount })
+  const request: AmountRequest =
+    topupCurrency === 'CNY'
+      ? { amount: 0, amount_cny: topupAmount }
+      : { amount: topupAmount }
+  const response = await calculator(request)
   if (!isApiSuccess(response) || !response.data) {
     return 0
   }
@@ -81,30 +93,36 @@ export async function requestPaymentAmount(
   return Number.parseFloat(response.data)
 }
 
-export function usePayment() {
+export function usePayment(topupCurrency?: 'CNY') {
   const [amount, setAmount] = useState<number>(0)
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
+  const latestQuote = useRef(0)
 
   // Calculate payment amount
   const calculatePaymentAmount = useCallback(
     async (topupAmount: number, paymentType: string) => {
+      const quote = ++latestQuote.current
       try {
         setCalculating(true)
         const calculatedAmount = await requestPaymentAmount(
           topupAmount,
-          paymentType
+          paymentType,
+          undefined,
+          topupCurrency
         )
+        // A superseded quote must not overwrite the amount or open confirmation.
+        if (quote !== latestQuote.current) return 0
         setAmount(calculatedAmount)
         return calculatedAmount
       } catch {
-        setAmount(0)
+        if (quote === latestQuote.current) setAmount(0)
         return 0
       } finally {
-        setCalculating(false)
+        if (quote === latestQuote.current) setCalculating(false)
       }
     },
-    []
+    [topupCurrency]
   )
 
   // Process payment
@@ -114,15 +132,25 @@ export function usePayment() {
         setProcessing(true)
 
         const isStripe = isStripePayment(paymentType)
-        const amount = Math.floor(topupAmount)
+        if (
+          topupCurrency === 'CNY' &&
+          (!isCnyPaymentType(paymentType) ||
+            !isValidCnyTopupAmount(topupAmount))
+        ) {
+          throw new Error(i18next.t('Invalid top-up amount'))
+        }
+        const amountRequest: AmountRequest =
+          topupCurrency === 'CNY'
+            ? { amount: 0, amount_cny: topupAmount }
+            : { amount: Math.floor(topupAmount) }
 
         const response = isStripe
           ? await requestStripePayment({
-              amount,
+              ...amountRequest,
               payment_method: 'stripe',
             })
           : await requestPayment({
-              amount,
+              ...amountRequest,
               payment_method: paymentType,
             })
 
@@ -156,7 +184,7 @@ export function usePayment() {
         setProcessing(false)
       }
     },
-    []
+    [topupCurrency]
   )
 
   return {

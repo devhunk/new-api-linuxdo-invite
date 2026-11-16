@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Custom Amount (CNY)": "Произвольная сумма (CNY)",
+    "Enter a positive amount with up to two decimal places": "Введите положительную сумму с точностью до двух знаков после запятой",
+    "Balance to receive: {{amount}}": "Зачисляемый баланс: {{amount}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

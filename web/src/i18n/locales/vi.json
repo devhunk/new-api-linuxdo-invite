@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Custom Amount (CNY)": "Số tiền tùy chỉnh (CNY)",
+    "Enter a positive amount with up to two decimal places": "Nhập số tiền dương có tối đa hai chữ số thập phân",
+    "Balance to receive: {{amount}}": "Số dư nhận được: {{amount}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

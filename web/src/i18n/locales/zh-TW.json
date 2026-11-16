@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Custom Amount (CNY)": "自訂金額（人民幣）",
+    "Enter a positive amount with up to two decimal places": "請輸入大於 0 且最多保留兩位小數的金額",
+    "Balance to receive: {{amount}}": "到帳餘額：{{amount}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

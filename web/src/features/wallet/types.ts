@@ -120,6 +120,8 @@ export interface WaffoPayMethod {
  * Topup configuration information
  */
 export interface TopupInfo {
+  /** Explicit CNY checkout support; absent on legacy servers */
+  topup_currency?: 'CNY'
   /** Whether online topup is enabled */
   enable_online_topup: boolean
   /** Whether Stripe topup is enabled */
@@ -182,6 +184,8 @@ export interface RedemptionRequest {
 export interface PaymentRequest {
   /** Topup amount */
   amount: number
+  /** Exact yuan amount for supported CNY checkout */
+  amount_cny?: number
   /** Payment method identifier */
   payment_method: string
 }
@@ -210,6 +214,8 @@ export interface WaffoPancakePaymentRequest {
 export interface AmountRequest {
   /** Topup amount to calculate */
   amount: number
+  /** Exact yuan amount for supported CNY checkout */
+  amount_cny?: number
 }
 
 /**
@@ -265,6 +271,8 @@ export interface TopupRecord {
   trade_no: string
   /** Payment method type */
   payment_method: string
+  /** Determines the units stored in amount for historical orders */
+  payment_provider?: string
   /** Creation timestamp */
   create_time: number
   /** Completion timestamp */

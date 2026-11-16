@@ -63,6 +63,11 @@ export function formatCurrency(amount: number | string): string {
   }).format(numeric)
 }
 
+/** Payment amounts in yuan keep their currency even if the display setting changes. */
+export function formatCnyAmount(amount: number): string {
+  return `¥${formatCurrency(amount)}`
+}
+
 /**
  * Get discount label for display (e.g., "20% OFF")
  */

@@ -96,7 +96,7 @@ export function Wallet(props: WalletProps) {
     processing,
     calculatePaymentAmount,
     processPayment,
-  } = usePayment()
+  } = usePayment(topupInfo?.topup_currency)
   const {
     affiliateLink,
     loading: affiliateLoading,
@@ -183,7 +183,8 @@ export function Wallet(props: WalletProps) {
       }
 
       // Calculate payment amount and show confirmation dialog
-      await calculatePaymentAmount(topupAmount, method.type)
+      const amount = await calculatePaymentAmount(topupAmount, method.type)
+      if (amount <= 0) return
       setConfirmDialogOpen(true)
     } finally {
       setPaymentLoading(null)
@@ -272,6 +273,7 @@ export function Wallet(props: WalletProps) {
 
   // Get discount rate for current topup amount
   const getDiscountRate = useCallback(() => {
+    if (topupInfo?.topup_currency === 'CNY') return DEFAULT_DISCOUNT_RATE
     return topupInfo?.discount?.[topupAmount] || DEFAULT_DISCOUNT_RATE
   }, [topupInfo, topupAmount])
 
@@ -363,6 +365,7 @@ export function Wallet(props: WalletProps) {
         processing={processing || waffoProcessing || pancakeProcessing}
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
+        topupCurrency={topupInfo?.topup_currency}
       />
 
       <TransferDialog

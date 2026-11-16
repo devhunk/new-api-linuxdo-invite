@@ -25,6 +25,7 @@ import {
   generatePresetAmounts,
   mergePresetAmounts,
   getMinTopupAmount,
+  isCnyPaymentType,
 } from '../lib'
 import type {
   TopupInfo,
@@ -193,6 +194,16 @@ export function useTopupInfo() {
         waffo_pay_methods: parseWaffoPayMethods(
           response.data.waffo_pay_methods
         ),
+      }
+
+      if (processedData.topup_currency === 'CNY') {
+        processedData.pay_methods = processedData.pay_methods.filter((method) =>
+          isCnyPaymentType(method.type)
+        )
+        processedData.enable_stripe_topup = false
+        processedData.enable_waffo_topup = false
+        processedData.enable_waffo_pancake_topup = false
+        processedData.discount = {}
       }
 
       setTopupInfo(processedData)

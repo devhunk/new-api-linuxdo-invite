@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Custom Amount (CNY)": "カスタム金額（人民元）",
+    "Enter a positive amount with up to two decimal places": "小数点以下2桁までの正の金額を入力してください",
+    "Balance to receive: {{amount}}": "入金される残高：{{amount}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

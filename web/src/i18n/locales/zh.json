@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Custom Amount (CNY)": "自定义金额（人民币）",
+    "Enter a positive amount with up to two decimal places": "请输入大于 0 且最多保留两位小数的金额",
+    "Balance to receive: {{amount}}": "到账余额：{{amount}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

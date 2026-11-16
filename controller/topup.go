@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -98,6 +99,12 @@ func GetTopUpInfo(c *gin.Context) {
 	}
 
 	data := gin.H{
+		"topup_currency": func() string {
+			if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY {
+				return "CNY"
+			}
+			return "USD"
+		}(),
 		"enable_online_topup":              isEpayTopUpEnabled(),
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
 		"enable_creem_topup":               isCreemTopUpEnabled(),
@@ -127,11 +134,75 @@ func GetTopUpInfo(c *gin.Context) {
 
 type EpayRequest struct {
 	Amount        int64  `json:"amount"`
+	AmountCNY     *float64 `json:"amount_cny,omitempty"`
 	PaymentMethod string `json:"payment_method"`
 }
 
 type AmountRequest struct {
 	Amount int64 `json:"amount"`
+	AmountCNY *float64 `json:"amount_cny,omitempty"`
+}
+
+type epayTopUpQuote struct {
+	amount int64
+	quota int
+	money float64
+	provider string
+}
+
+// CNY checkouts snapshot integer wallet quota in Amount under their own
+// provider version. Existing epay orders continue to store whole USD units.
+func resolveEpayTopUp(amount int64, amountCNY *float64, userID int) (epayTopUpQuote, error) {
+	quote := epayTopUpQuote{amount: amount, provider: model.PaymentProviderEpay}
+	var err error
+	if amountCNY != nil {
+		if operation_setting.GetQuotaDisplayType() != operation_setting.QuotaDisplayTypeCNY ||
+			math.IsNaN(*amountCNY) || math.IsInf(*amountCNY, 0) || *amountCNY <= 0 ||
+			*amountCNY > float64(common.MaxWalletQuota) {
+			return quote, common.NewMessage("Invalid top-up amount")
+		}
+		money := decimal.NewFromFloat(*amountCNY)
+		if !money.Equal(money.Round(2)) {
+			return quote, common.NewMessage("Invalid top-up amount")
+		}
+		if money.LessThan(decimal.NewFromInt(int64(operation_setting.MinTopUp))) {
+			return quote, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": operation_setting.MinTopUp})
+		}
+		rate := operation_setting.USDExchangeRate
+		if math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 ||
+			math.IsNaN(common.QuotaPerUnit) || math.IsInf(common.QuotaPerUnit, 0) || common.QuotaPerUnit <= 0 {
+			return quote, common.NewMessage("Invalid top-up amount")
+		}
+		quote.quota, err = validateCreditedQuota(money.Div(decimal.NewFromFloat(rate)).Mul(decimal.NewFromFloat(common.QuotaPerUnit)))
+		quote.amount = int64(quote.quota)
+		quote.money = *amountCNY
+		quote.provider = model.PaymentProviderEpayCNY
+	} else {
+		if amount < getMinTopup() {
+			return quote, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": getMinTopup()})
+		}
+		quote.quota, err = validateTopUpQuota(amount)
+		if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens && err == nil {
+			quote.amount = decimal.NewFromInt(amount).Div(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()
+		}
+	}
+	if err != nil {
+		return quote, err
+	}
+	if err = model.ValidateTopUpQuotaCapacity(userID, quote.quota); err != nil {
+		return quote, err
+	}
+	if amountCNY == nil {
+		group, groupErr := model.GetUserGroup(userID, true)
+		if groupErr != nil {
+			return quote, common.NewMessage("Failed to get the user group")
+		}
+		quote.money = getPayMoney(amount, group)
+	}
+	if quote.money < 0.01 {
+		return quote, common.NewMessage("Payment amount is too low")
+	}
+	return quote, nil
 }
 
 func GetEpayClient() *epay.Client {
@@ -287,25 +358,13 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Invalid parameters"))
 		return
 	}
-	if req.Amount < getMinTopup() {
-		paymentError(c, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": getMinTopup()}))
-		return
-	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
-		return
-	}
-
-	group, err := model.GetUserGroup(id, true)
+	quote, err := resolveEpayTopUp(req.Amount, req.AmountCNY, id)
 	if err != nil {
-		paymentError(c, common.NewMessage("Failed to get the user group"))
+		paymentError(c, err)
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
-	if payMoney < 0.01 {
-		paymentError(c, common.NewMessage("Payment amount is too low"))
-		return
-	}
+	payMoney := quote.money
 
 	if !operation_setting.ContainsPayMethod(req.PaymentMethod) {
 		paymentError(c, common.NewMessage("Payment method does not exist"))
@@ -322,10 +381,14 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Payment information has not been configured by administrator"))
 		return
 	}
+	purchaseName := fmt.Sprintf("TUC%d", req.Amount)
+	if quote.provider == model.PaymentProviderEpayCNY {
+		purchaseName = fmt.Sprintf("Balance CNY %.2f", quote.money)
+	}
 	uri, params, err := client.Purchase(&epay.PurchaseArgs{
 		Type:           req.PaymentMethod,
 		ServiceTradeNo: tradeNo,
-		Name:           fmt.Sprintf("TUC%d", req.Amount),
+		Name:           purchaseName,
 		Money:          strconv.FormatFloat(payMoney, 'f', 2, 64),
 		Device:         epay.PC,
 		NotifyUrl:      notifyUrl,
@@ -336,19 +399,13 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return
 	}
-	amount := req.Amount
-	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		dAmount := decimal.NewFromInt(int64(amount))
-		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
-		amount = dAmount.Div(dQuotaPerUnit).IntPart()
-	}
 	topUp := &model.TopUp{
 		UserId:          id,
-		Amount:          amount,
+		Amount:          quote.amount,
 		Money:           payMoney,
 		TradeNo:         tradeNo,
 		PaymentMethod:   req.PaymentMethod,
-		PaymentProvider: model.PaymentProviderEpay,
+		PaymentProvider: quote.provider,
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
@@ -504,25 +561,13 @@ func RequestAmount(c *gin.Context) {
 		return
 	}
 
-	if req.Amount < getMinTopup() {
-		paymentError(c, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": getMinTopup()}))
-		return
-	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
-		return
-	}
-	group, err := model.GetUserGroup(id, true)
+	quote, err := resolveEpayTopUp(req.Amount, req.AmountCNY, id)
 	if err != nil {
-		paymentError(c, common.NewMessage("Failed to get the user group"))
+		paymentError(c, err)
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
-	if payMoney <= 0.01 {
-		paymentError(c, common.NewMessage("Payment amount is too low"))
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"message": "success", "data": strconv.FormatFloat(payMoney, 'f', 2, 64)})
+	c.JSON(http.StatusOK, gin.H{"message": "success", "data": strconv.FormatFloat(quote.money, 'f', 2, 64)})
 }
 
 func GetUserTopUps(c *gin.Context) {

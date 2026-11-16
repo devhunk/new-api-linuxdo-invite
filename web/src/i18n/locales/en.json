@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Custom Amount (CNY)": "Custom Amount (CNY)",
+    "Enter a positive amount with up to two decimal places": "Enter a positive amount with up to two decimal places",
+    "Balance to receive: {{amount}}": "Balance to receive: {{amount}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

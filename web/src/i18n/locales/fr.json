@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Custom Amount (CNY)": "Montant personnalisé (CNY)",
+    "Enter a positive amount with up to two decimal places": "Saisissez un montant positif avec deux décimales au maximum",
+    "Balance to receive: {{amount}}": "Solde crédité : {{amount}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
