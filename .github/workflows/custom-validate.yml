@@ -1,0 +1,127 @@
+name: Custom validation
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Exact candidate commit to validate
+        required: true
+        type: string
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend and real database regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: test-only-password
+          MYSQL_DATABASE: newapi_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -ptest-only-password"
+          --health-interval=10s --health-timeout=5s --health-retries=15
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_USER: postgres
+          POSTGRES_DB: newapi_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d newapi_test"
+          --health-interval=10s --health-timeout=5s --health-retries=15
+    env:
+      GOWORK: 'off'
+      TEST_MYSQL_DSN: root:test-only-password@tcp(127.0.0.1:3306)/newapi_test?charset=utf8mb4&parseTime=True&loc=Local
+      TEST_POSTGRES_DSN: postgres://postgres:test-only-password@127.0.0.1:5432/newapi_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            relaykit/go.sum
+            tokenkit/go.sum
+      - name: Create frontend embed placeholder
+        run: mkdir -p web/dist && touch web/dist/index.html
+      - name: Vet and build all three Go modules independently
+        run: |
+          for module in . relaykit tokenkit; do
+            (cd "$module" && go vet ./... && go build ./...)
+          done
+      - name: Run root and module regression tests with real MySQL and PostgreSQL
+        run: make test
+      - name: Require invite and CNY database tests to exist
+        run: |
+          go test ./controller -list '^TestLinuxDOInvite' | grep -q '^TestLinuxDOInvite'
+          go test ./controller -list '^TestCNYTopUpDatabaseMatrix$' | grep -q '^TestCNYTopUpDatabaseMatrix$'
+      - name: Exercise invite registration on SQLite, MySQL and PostgreSQL
+        run: |
+          for dialect in sqlite mysql postgres; do
+            TEST_SECURITY_DIALECT="$dialect" go test ./controller -run '^TestLinuxDOInvite' -count=1 -v
+          done
+      - name: Exercise CNY persistence on SQLite, MySQL and PostgreSQL
+        run: go test ./controller -run '^TestCNYTopUpDatabaseMatrix$' -count=1 -v
+      - name: Test update preparation and deployment failure handling
+        run: python3 scripts/custom-pipeline-test.py -v
+
+  frontend:
+    name: Frontend typecheck, lint, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.4'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Lint all customized frontend JS/TS files
+        run: python3 ../scripts/custom-frontend-lint.py
+      - run: bun run test
+      - run: bun run build
+
+  report:
+    name: Report candidate validation status
+    needs: [backend, frontend]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Attach the actual result to the candidate commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+        run: |
+          status=failure
+          if [ "$BACKEND_RESULT" = success ] && [ "$FRONTEND_RESULT" = success ]; then status=success; fi
+          python3 scripts/custom-upstream.py status --sha "$CANDIDATE_SHA" --state "$status"
