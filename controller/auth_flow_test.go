@@ -1216,6 +1216,7 @@ func TestLinuxDOInviteAuthorizationDoesNotCreateUser(t *testing.T) {
 		ctx, _ := gin.CreateTestContext(response)
 		ctx.Request = httptest.NewRequest("GET", "/api/oauth/linuxdo", nil)
 		flow := &model.AuthFlow{Payload: "{}"}
+		startedAt := time.Now()
 		handleOAuthLogin(ctx, provider, &oauth.OAuthUser{ProviderUserID: fmt.Sprint(100 + level), Username: "linux-user", Extra: map[string]any{"trust_level": level}}, &oauth.OAuthToken{}, flow)
 		var result struct {
 			Success bool   `json:"success"`
@@ -1231,7 +1232,8 @@ func TestLinuxDOInviteAuthorizationDoesNotCreateUser(t *testing.T) {
 		if level >= 2 {
 			assert.True(t, result.Data.RegistrationRequired)
 			assert.NotEmpty(t, result.Data.FlowToken)
-			assert.InDelta(t, time.Now().Add(10*time.Minute).Unix(), result.Data.ExpiresAt, 2)
+			assert.GreaterOrEqual(t, result.Data.ExpiresAt, startedAt.Add(oauthAuthFlowTTL).Unix())
+			assert.LessOrEqual(t, result.Data.ExpiresAt, time.Now().Add(oauthAuthFlowTTL).Unix())
 		} else {
 			assert.Equal(t, "Linux DO trust level does not meet the minimum required by administrator", result.Message)
 		}

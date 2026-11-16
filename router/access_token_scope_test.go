@@ -50,6 +50,7 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/oauth/wechat",
 	"GET /api/oauth/telegram/login",
 	"GET /api/oauth/telegram/bind/:flow_token",
+	"POST /api/oauth/linuxdo/register",
 
 	// Browser session cookie endpoints.
 	"POST /api/user/auth/refresh",
