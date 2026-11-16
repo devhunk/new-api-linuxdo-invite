@@ -60,6 +60,10 @@ func GenerateOAuthCode(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	if request.Provider == "linuxdo" && request.Intent == model.AuthFlowIntentLogin && !validLinuxDORequestOrigin(c) {
+		writeAccountStatusError(c, http.StatusForbidden, "Invalid parameters")
+		return
+	}
 	userID := 0
 	sessionID := ""
 	flowPayload := oauthFlowPayload{AffiliateCode: request.Aff}
@@ -130,6 +134,9 @@ func GenerateOAuthCode(c *gin.Context) {
 		writeSecurityOperationError(c, err)
 		return
 	}
+	if request.Provider == "linuxdo" && request.Intent == model.AuthFlowIntentLogin {
+		writeLinuxDOBrowserCookie(c, state, int(oauthAuthFlowTTL.Seconds()))
+	}
 	bindingStarted = request.Intent == model.AuthFlowIntentBind
 	data := gin.H{"flow_token": state, "expires_at": expiresAt.Unix()}
 	if flowPayload.Telegram != nil {
@@ -158,6 +165,11 @@ func HandleOAuth(c *gin.Context) {
 		Provider: providerName,
 	})
 	if err != nil {
+		writeAccountStatusError(c, http.StatusForbidden, "State parameter is empty or mismatched")
+		return
+	}
+
+	if providerName == "linuxdo" && pendingFlow.Intent == model.AuthFlowIntentLogin && !validLinuxDOBrowser(c, state) {
 		writeAccountStatusError(c, http.StatusForbidden, "State parameter is empty or mismatched")
 		return
 	}
@@ -281,6 +293,10 @@ func HandleOAuth(c *gin.Context) {
 		return
 	}
 
+	if providerName == "linuxdo" && flow.Intent == model.AuthFlowIntentLogin {
+		writeLinuxDOBrowserCookie(c, state, -1)
+	}
+
 	switch flow.Intent {
 	case model.AuthFlowIntentLogin:
 		handleOAuthLogin(c, provider, oauthUser, token, flow)
@@ -313,6 +329,11 @@ func handleOAuthLogin(c *gin.Context, provider oauth.Provider, oauthUser *oauth.
 		return
 	}
 	user, migration, err := findOrCreateOAuthUser(c, provider, oauthUser, token, payload.AffiliateCode)
+	var registrationRequired *linuxDORegistrationRequiredError
+	if errors.As(err, &registrationRequired) {
+		startLinuxDORegistration(c, oauthUser, payload.AffiliateCode)
+		return
+	}
 	if err != nil {
 		if errors.Is(err, model.ErrEmailAlreadyTaken) {
 			common.ApiErrorT(c, "Email address is already in use")
@@ -478,6 +499,10 @@ func findOrCreateOAuthUser(c *gin.Context, provider oauth.Provider, oauthUser *o
 	// User doesn't exist, create new user if registration is enabled
 	if !common.RegisterEnabled {
 		return nil, nil, &OAuthRegistrationDisabledError{}
+	}
+
+	if provider.ProviderUserIDColumn() == "linux_do_id" {
+		return nil, nil, &linuxDORegistrationRequiredError{}
 	}
 
 	// Set up new user

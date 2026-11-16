@@ -1,0 +1,64 @@
+name: Custom check official releases
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # 10:00 Asia/Shanghai; GitHub may delay scheduled runs.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'devhunk/new-api' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+    outputs:
+      changed: ${{ steps.release.outputs.changed }}
+      candidate: ${{ steps.release.outputs.candidate_sha }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set commit identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Prepare latest official release merge
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/custom-upstream.py prepare
+      - name: Mark candidate validation pending
+        if: steps.release.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.release.outputs.candidate_sha }}
+        run: python3 scripts/custom-upstream.py status --sha "$CANDIDATE_SHA" --state pending
+      - name: Create one upgrade pull request
+        if: steps.release.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/custom-upstream.py ensure-pr
+      - name: No update
+        if: steps.release.outputs.changed != 'true'
+        run: echo 'main already contains the official Latest release; no deployment was started.' >> "$GITHUB_STEP_SUMMARY"
+
+  validate:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/custom-validate.yml
+    with:
+      ref: ${{ needs.prepare.outputs.candidate }}

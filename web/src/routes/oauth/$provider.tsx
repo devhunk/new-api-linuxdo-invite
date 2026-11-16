@@ -24,9 +24,11 @@ import {
 } from '@tanstack/react-router'
 import type { AxiosRequestConfig } from 'axios'
 import i18next from 'i18next'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { AuthLayout } from '@/features/auth/auth-layout'
+import { LinuxDOInviteForm } from '@/features/auth/components/linuxdo-invite-form'
 import { OAuthCallbackScreen } from '@/features/auth/components/oauth-callback-screen'
 import {
   OAUTH_POPUP_CALLBACK_MESSAGE,
@@ -34,6 +36,10 @@ import {
 } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
+import {
+  isLinuxDORegistrationRequired,
+  type LinuxDORegistrationRequired,
+} from '@/features/auth/lib/linuxdo-registration'
 import {
   parseTelegramBindCallback,
   postTelegramBindResult,
@@ -44,6 +50,7 @@ import {
   consumeOAuthLoginRedirect,
   resolveOAuthCallbackMode,
 } from '@/features/auth/lib/oauth-callback-mode'
+import type { LoginResult } from '@/features/auth/secure-verification/types'
 import type { LoginResponse } from '@/features/auth/types'
 import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -64,14 +71,22 @@ interface OAuthPopupResult {
   message?: string
 }
 
-function OAuthCallback() {
+export function OAuthCallback() {
   const navigate = useNavigate()
   const { handleLoginResult } = useAuthRedirect()
   const loginExchange = useRef<{
     key: string
-    request: Promise<{ data: LoginResponse }>
+    request: Promise<{
+      data: Omit<LoginResponse, 'data'> & {
+        data?: LoginResult | LinuxDORegistrationRequired
+      }
+    }>
   } | null>(null)
   const completedLogin = useRef<string | null>(null)
+  const [registration, setRegistration] = useState<{
+    authorization: LinuxDORegistrationRequired
+    redirect?: string
+  } | null>(null)
   const { provider } = useParams({ from: '/oauth/$provider' }) as {
     provider: string
   }
@@ -221,19 +236,27 @@ function OAuthCallback() {
         if (loginExchange.current?.key !== loginKey) {
           loginExchange.current = {
             key: loginKey,
-            request: api.get<LoginResponse>(`/api/oauth/${provider}`, config),
+            request: api.get<
+              Omit<LoginResponse, 'data'> & {
+                data?: LoginResult | LinuxDORegistrationRequired
+              }
+            >(`/api/oauth/${provider}`, config),
           }
         }
         const response = await loginExchange.current.request
         if (!active) return
         if (response.data?.success) {
           completedLogin.current = loginKey
+          const redirect =
+            search.redirect ?? consumeOAuthLoginRedirect(state) ?? undefined
           if (
-            await handleLoginResult(
-              response.data.data,
-              search.redirect ?? consumeOAuthLoginRedirect(state) ?? undefined
-            )
+            provider === 'linuxdo' &&
+            isLinuxDORegistrationRequired(response.data.data)
           ) {
+            setRegistration({ authorization: response.data.data, redirect })
+            return
+          }
+          if (await handleLoginResult(response.data.data, redirect)) {
             toast.success(i18next.t('Signed in successfully!'))
           }
           return
@@ -271,6 +294,21 @@ function OAuthCallback() {
     search.telegram_bind,
   ])
 
+  if (registration) {
+    return (
+      <AuthLayout>
+        <LinuxDOInviteForm
+          authorization={registration.authorization}
+          onComplete={async (result) => {
+            if (await handleLoginResult(result, registration.redirect)) {
+              toast.success(i18next.t('Signed in successfully!'))
+            }
+          }}
+          onRestart={() => void navigate({ to: '/sign-in', replace: true })}
+        />
+      </AuthLayout>
+    )
+  }
   return <OAuthCallbackScreen provider={provider} mode={mode} />
 }
 

@@ -168,6 +168,8 @@ export function auditFieldLabel(key: string, t: TFunction): string {
       return t('Operator Admin')
     case 'audit_info':
       return t('Request')
+    case 'invitation_id':
+      return t('Invitation code ID')
     case 'token_id':
       return t('Token ID')
     case 'token_ref':

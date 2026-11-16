@@ -51,6 +51,7 @@ import {
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
+import { LinuxDOInviteManager } from './linuxdo-invite-manager'
 import {
   buildOAuthCallbackUrl,
   resolveOAuthSiteUrl,
@@ -1026,12 +1027,15 @@ export function OAuthSection(props: OAuthSectionProps) {
                         />
                       </FormControl>
                       <FormDescription>
-                        {t('Minimum LinuxDO trust level required')}
+                        {t(
+                          'Minimum LinuxDO trust level required for new registrations'
+                        )}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
+                <LinuxDOInviteManager />
               </TabsContent>
 
               <TabsContent value='wechat' className={oauthTabContentClassName}>

@@ -1,0 +1,196 @@
+name: Custom one-click update
+run-name: Custom ${{ inputs.mode }} requested by ${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Upgrade from official Latest, deploy current main, or roll back the last image
+        required: true
+        default: update
+        type: choice
+        options: [update, current, rollback]
+
+permissions:
+  contents: read
+
+# Do not cancel an in-flight backup or container replacement.
+concurrency:
+  group: custom-production-update
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'devhunk/new-api' && github.ref == 'refs/heads/main' && inputs.mode != 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+    outputs:
+      changed: ${{ steps.release.outputs.changed }}
+      candidate: ${{ steps.release.outputs.candidate_sha }}
+      base: ${{ steps.release.outputs.base_sha }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set commit identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Prepare candidate
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_MODE: ${{ inputs.mode }}
+        run: python3 scripts/custom-upstream.py prepare --mode "$UPDATE_MODE"
+      - name: Mark candidate validation pending
+        if: steps.release.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.release.outputs.candidate_sha }}
+        run: python3 scripts/custom-upstream.py status --sha "$CANDIDATE_SHA" --state pending
+      - name: Ensure upgrade PR is available for review
+        if: inputs.mode == 'update' && steps.release.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/custom-upstream.py ensure-pr
+      - name: No new official release
+        if: steps.release.outputs.changed != 'true'
+        run: echo 'No new official release; build and deployment skipped. Select current to deploy changes already on main.' >> "$GITHUB_STEP_SUMMARY"
+
+  validate:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/custom-validate.yml
+    with:
+      ref: ${{ needs.prepare.outputs.candidate }}
+
+  promote:
+    needs: [prepare, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ needs.prepare.outputs.candidate }}
+          fetch-depth: 0
+      - name: Fast-forward main only if the tested base is unchanged
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate }}
+        run: python3 scripts/custom-upstream.py promote --base "$BASE_SHA" --candidate "$CANDIDATE_SHA"
+
+  build:
+    needs: [prepare, promote]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ needs.prepare.outputs.candidate }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set immutable custom version
+        id: version
+        env:
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate }}
+        run: |
+          base_version=$(python3 -c 'import json,pathlib; p=pathlib.Path("scripts/custom-upstream-version.json"); print(json.loads(p.read_text())["tag"] if p.exists() else "")')
+          if [ -z "$base_version" ]; then base_version=$(git describe --tags --abbrev=0); fi
+          version="${base_version}+custom.${CANDIDATE_SHA:0:12}"
+          printf '%s\n' "$version" > VERSION
+          printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Select private repository image
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: printf 'name=ghcr.io/%s\n' "${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c
+      - uses: docker/login-action@c99871dec2022cc055c062a10cc1a1310835ceb4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push private Linux ARM64 image
+        id: build
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.image.outputs.name }}:sha-${{ needs.prepare.outputs.candidate }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.candidate }}
+            org.opencontainers.image.version=${{ steps.version.outputs.value }}
+          cache-from: type=gha,scope=custom-arm64
+          cache-to: type=gha,mode=max,scope=custom-arm64
+          provenance: mode=max
+          sbom: true
+
+  deploy:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ needs.prepare.outputs.candidate }}
+          persist-credentials: false
+      - name: Back up data, update only New API, and verify exact version
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_COMPOSE_FILE: ${{ vars.DEPLOY_COMPOSE_FILE }}
+          DEPLOY_SERVICE: ${{ vars.DEPLOY_SERVICE }}
+          DEPLOY_HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL }}
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image }}
+          DEPLOY_VERSION: ${{ needs.build.outputs.version }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: python3 scripts/custom-remote.py
+
+  rollback:
+    if: github.repository == 'devhunk/new-api' && github.ref == 'refs/heads/main' && inputs.mode == 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Restore previous image only when the database schema is compatible
+        env:
+          DEPLOY_ACTION: rollback
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_COMPOSE_FILE: ${{ vars.DEPLOY_COMPOSE_FILE }}
+          DEPLOY_SERVICE: ${{ vars.DEPLOY_SERVICE }}
+          DEPLOY_HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL }}
+        run: python3 scripts/custom-remote.py

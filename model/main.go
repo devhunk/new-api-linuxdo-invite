@@ -345,6 +345,7 @@ func migrateDB() error {
 		&User{},
 		&UserSession{},
 		&AuthFlow{},
+		&LinuxDOInvite{},
 		&ExternalIdentityClaim{},
 		&PasskeyCredential{},
 		&Option{},

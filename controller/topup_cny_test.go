@@ -143,7 +143,8 @@ func TestCNYTopUpDatabaseMatrix(t *testing.T) {
 				{"100", 6849315, true},
 			} {
 				t.Run("CNY="+tc.amount, func(t *testing.T) {
-					user := model.User{Username: "cny_" + strings.ReplaceAll(tc.amount, ".", "_"), Status: common.UserStatusEnabled, Group: "vip"}
+					username := "cny_" + strings.ReplaceAll(tc.amount, ".", "_")
+					user := model.User{Username: username, AffCode: username, Status: common.UserStatusEnabled, Group: "vip"}
 					require.NoError(t, db.Create(&user).Error)
 					// CNY input is an explicit one-to-one amount, independent of legacy
 					// USD pricing, group markups and preset discounts.
@@ -200,7 +201,8 @@ func TestCNYTopUpDatabaseMatrix(t *testing.T) {
 
 			for _, manual := range []bool{false, true} {
 				t.Run(fmt.Sprintf("legacy_USD_manual=%v", manual), func(t *testing.T) {
-					user := model.User{Username: fmt.Sprintf("legacy_%v", manual), Status: common.UserStatusEnabled}
+					username := fmt.Sprintf("legacy_%v", manual)
+					user := model.User{Username: username, AffCode: username, Status: common.UserStatusEnabled}
 					require.NoError(t, db.Create(&user).Error)
 					order := model.TopUp{UserId: user.Id, Amount: 2, Money: 14.6, TradeNo: fmt.Sprintf("legacy_%v", manual), PaymentMethod: "alipay", PaymentProvider: model.PaymentProviderEpay, Status: common.TopUpStatusPending}
 					require.NoError(t, db.Create(&order).Error)
@@ -215,7 +217,7 @@ func TestCNYTopUpDatabaseMatrix(t *testing.T) {
 				})
 			}
 
-			user := model.User{Username: "invalid_cny", Status: common.UserStatusEnabled}
+			user := model.User{Username: "invalid_cny", AffCode: "invalid_cny", Status: common.UserStatusEnabled}
 			require.NoError(t, db.Create(&user).Error)
 			for _, body := range []string{
 				`{"amount_cny":0}`, `{"amount_cny":-1}`,
