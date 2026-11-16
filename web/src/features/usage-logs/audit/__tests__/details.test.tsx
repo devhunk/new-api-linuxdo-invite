@@ -959,3 +959,34 @@ it('does not load scope labels for other records', async () => {
   await openDetails()
   expect(get).not.toHaveBeenCalled()
 })
+
+it.each([
+  [
+    'user.linuxdo_register',
+    { invitation_id: 12 },
+    'Registered a LinuxDO account with invitation 12',
+    '使用邀请码 12 注册了 LinuxDO 账号',
+  ],
+  [
+    'admin.linuxdo_invite_create',
+    { count: 3 },
+    'Created 3 LinuxDO invitation codes',
+    '生成了 3 个 LinuxDO 邀请码',
+  ],
+  [
+    'admin.linuxdo_invite_disable',
+    { invitation_id: 12 },
+    'Disabled LinuxDO invitation 12',
+    '停用了 LinuxDO 邀请码 12',
+  ],
+])(
+  'localizes LinuxDO audit action %s with its recorded parameters',
+  async (action, params, english, chinese) => {
+    const i18n = createInstance()
+    await i18n.init({ lng: 'en', resources: { en: { translation: {} }, zh } })
+    const log = { ...entry, action, other: { op: { action, params } } }
+    expect(buildAuditDetails(log, i18n.t).summary).toBe(english)
+    await i18n.changeLanguage('zh')
+    expect(buildAuditDetails(log, i18n.t).summary).toBe(chinese)
+  }
+)

@@ -1166,3 +1166,381 @@ func TestOAuthRegistrationPersistsInviter(t *testing.T) {
 		})
 	}
 }
+
+func setupLinuxDOInviteTest(t *testing.T) *model.User {
+	t.Helper()
+	user, _ := setupSecurityEnrollmentTest(t)
+	// Add the new table to a representative released user/session schema.
+	// Repeated migration with populated invitations is covered below.
+	require.NoError(t, model.DB.AutoMigrate(&model.LinuxDOInvite{}))
+	oldEnabled, oldRegister, oldLevel := common.LinuxDOOAuthEnabled, common.RegisterEnabled, common.LinuxDOMinimumTrustLevel
+	oldNew, oldInvitee, oldInviter := common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter
+	common.LinuxDOOAuthEnabled, common.RegisterEnabled, common.LinuxDOMinimumTrustLevel = true, true, 2
+	common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = 0, 0, 0
+	t.Cleanup(func() {
+		common.LinuxDOOAuthEnabled, common.RegisterEnabled, common.LinuxDOMinimumTrustLevel = oldEnabled, oldRegister, oldLevel
+		common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = oldNew, oldInvitee, oldInviter
+	})
+	return user
+}
+
+func issueLinuxDORegistrationTestFlow(t *testing.T, subject string, level int, affiliate string) string {
+	t.Helper()
+	payload, err := common.Marshal(linuxDORegistrationPayload{ProviderUserID: subject, Username: "linux-user-" + subject, TrustLevel: level, AffiliateCode: affiliate})
+	require.NoError(t, err)
+	token, _, err := model.CreateAuthFlow(model.AuthFlowCreate{Purpose: model.AuthFlowPurposeLinuxDORegister, Provider: "linuxdo", Intent: model.AuthFlowIntentLogin, Payload: string(payload), ExpiresAt: time.Now().Add(10 * time.Minute)})
+	require.NoError(t, err)
+	return token
+}
+
+func submitLinuxDORegistrationTest(t *testing.T, token, code string) (*httptest.ResponseRecorder, securityEnrollmentResponse) {
+	t.Helper()
+	body, err := common.Marshal(map[string]string{"flow_token": token, "invite_code": code})
+	require.NoError(t, err)
+	response := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(response)
+	ctx.Request = httptest.NewRequest("POST", "/api/oauth/linuxdo/register", strings.NewReader(string(body)))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	ctx.Request.AddCookie(&http.Cookie{Name: linuxDOBrowserCookieName(token), Value: token})
+	RegisterLinuxDOWithInvite(ctx)
+	var result securityEnrollmentResponse
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+	return response, result
+}
+
+func TestLinuxDOInviteAuthorizationDoesNotCreateUser(t *testing.T) {
+	setupLinuxDOInviteTest(t)
+	provider := &oauth.LinuxDOProvider{}
+	for _, level := range []int{1, 2, 4} {
+		response := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(response)
+		ctx.Request = httptest.NewRequest("GET", "/api/oauth/linuxdo", nil)
+		flow := &model.AuthFlow{Payload: "{}"}
+		handleOAuthLogin(ctx, provider, &oauth.OAuthUser{ProviderUserID: fmt.Sprint(100 + level), Username: "linux-user", Extra: map[string]any{"trust_level": level}}, &oauth.OAuthToken{}, flow)
+		var result struct {
+			Success bool   `json:"success"`
+			Message string `json:"message"`
+			Data    struct {
+				RegistrationRequired bool   `json:"registration_required"`
+				FlowToken            string `json:"flow_token"`
+				ExpiresAt            int64  `json:"expires_at"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+		assert.Equal(t, level >= 2, result.Success, response.Body.String())
+		if level >= 2 {
+			assert.True(t, result.Data.RegistrationRequired)
+			assert.NotEmpty(t, result.Data.FlowToken)
+			assert.InDelta(t, time.Now().Add(10*time.Minute).Unix(), result.Data.ExpiresAt, 2)
+		} else {
+			assert.Equal(t, "Linux DO trust level does not meet the minimum required by administrator", result.Message)
+		}
+		for _, cookie := range response.Result().Cookies() {
+			assert.NotContains(t, cookie.Name, "refresh")
+		}
+	}
+	var users int64
+	require.NoError(t, model.DB.Model(&model.User{}).Count(&users).Error)
+	assert.EqualValues(t, 1, users)
+}
+
+func TestLinuxDOInviteRegistrationAndReplay(t *testing.T) {
+	inviter := setupLinuxDOInviteTest(t)
+	require.NoError(t, model.DB.Model(inviter).Update("aff_code", "invite-aff").Error)
+	codes, err := model.GenerateLinuxDOInvites(inviter.Id, 2)
+	require.NoError(t, err)
+	token := issueLinuxDORegistrationTestFlow(t, "101", 2, "invite-aff")
+	response, result := submitLinuxDORegistrationTest(t, token, "  "+strings.ToLower(codes[0].Code)+"  ")
+	require.True(t, result.Success, response.Body.String())
+	var bundle service.AuthBundle
+	require.NoError(t, common.Unmarshal(result.Data, &bundle))
+	assert.NotEmpty(t, bundle.AccessToken)
+	assert.Equal(t, "oauth:linuxdo", bundle.Session.LoginMethod)
+	assert.NotEmpty(t, response.Header().Values("Set-Cookie"))
+	var user model.User
+	require.NoError(t, model.DB.Where("linux_do_id = ?", "101").First(&user).Error)
+	assert.Equal(t, inviter.Id, user.InviterId)
+	var invite model.LinuxDOInvite
+	require.NoError(t, model.DB.First(&invite, codes[0].Id).Error)
+	assert.Equal(t, model.LinuxDOInviteUsed, invite.Status)
+	assert.Equal(t, user.Id, invite.UsedBy)
+	require.NotNil(t, invite.UsedLinuxDOID)
+	assert.Equal(t, "101", *invite.UsedLinuxDOID)
+	response, result = submitLinuxDORegistrationTest(t, token, codes[1].Code)
+	assert.False(t, result.Success, response.Body.String())
+	assert.Empty(t, response.Header().Values("Set-Cookie"))
+	response, result = submitLinuxDORegistrationTest(t, issueLinuxDORegistrationTestFlow(t, "102", 2, ""), codes[0].Code)
+	assert.False(t, result.Success, response.Body.String())
+	invite = model.LinuxDOInvite{}
+	require.NoError(t, model.DB.First(&invite, codes[1].Id).Error)
+	assert.Equal(t, model.LinuxDOInviteAvailable, invite.Status)
+	// Existing users do not require a code or meet today's registration level.
+	common.LinuxDOMinimumTrustLevel = 4
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	existing, _, err := findOrCreateOAuthUser(ctx, &oauth.LinuxDOProvider{}, &oauth.OAuthUser{ProviderUserID: "101", Extra: map[string]any{"trust_level": 0}}, &oauth.OAuthToken{}, "")
+	require.NoError(t, err)
+	assert.Equal(t, user.Id, existing.Id)
+}
+
+func TestLinuxDOInviteFailuresPreserveCodeAndAuthorization(t *testing.T) {
+	creator := setupLinuxDOInviteTest(t)
+	for _, failure := range []string{"missing", "invalid", "disabled", "expired", "wrong-purpose", "low-level", "register-disabled", "provider-disabled", "duplicate-identity", "insert-failed"} {
+		t.Run(failure, func(t *testing.T) {
+			t.Cleanup(func() {
+				common.LinuxDOOAuthEnabled, common.RegisterEnabled, common.LinuxDOMinimumTrustLevel = true, true, 2
+			})
+			codes, err := model.GenerateLinuxDOInvites(creator.Id, 1)
+			require.NoError(t, err)
+			token := issueLinuxDORegistrationTestFlow(t, "201", 2, "")
+			code := codes[0].Code
+			switch failure {
+			case "missing":
+				code = ""
+			case "invalid":
+				code = strings.Repeat("X", 32)
+			case "disabled":
+				require.NoError(t, model.DisableLinuxDOInvite(codes[0].Id))
+			case "expired":
+				require.NoError(t, model.DB.Model(&model.AuthFlow{}).Where("purpose = ?", model.AuthFlowPurposeLinuxDORegister).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+			case "wrong-purpose":
+				require.NoError(t, model.DB.Model(&model.AuthFlow{}).Where("purpose = ?", model.AuthFlowPurposeLinuxDORegister).Update("purpose", model.AuthFlowPurposeOAuth).Error)
+			case "low-level":
+				common.LinuxDOMinimumTrustLevel = 3
+			case "register-disabled":
+				common.RegisterEnabled = false
+			case "provider-disabled":
+				common.LinuxDOOAuthEnabled = false
+			case "duplicate-identity":
+				require.NoError(t, model.DB.Model(creator).Update("linux_do_id", "201").Error)
+				t.Cleanup(func() { require.NoError(t, model.DB.Model(creator).Update("linux_do_id", "").Error) })
+			case "insert-failed":
+				require.NoError(t, model.DB.Callback().Create().Before("gorm:create").Register("linuxdo-insert-failure", func(tx *gorm.DB) {
+					if _, ok := tx.Statement.Dest.(*model.User); ok {
+						tx.AddError(errors.New("deliberate user insert failure"))
+					}
+				}))
+				t.Cleanup(func() { _ = model.DB.Callback().Create().Remove("linuxdo-insert-failure") })
+			}
+			response, result := submitLinuxDORegistrationTest(t, token, code)
+			assert.False(t, result.Success, response.Body.String())
+			assert.Empty(t, response.Header().Values("Set-Cookie"))
+			var invite model.LinuxDOInvite
+			require.NoError(t, model.DB.First(&invite, codes[0].Id).Error)
+			if failure == "disabled" {
+				assert.Equal(t, model.LinuxDOInviteDisabled, invite.Status)
+			} else {
+				assert.Equal(t, model.LinuxDOInviteAvailable, invite.Status)
+			}
+			assert.Zero(t, invite.UsedBy)
+			assert.Nil(t, invite.UsedLinuxDOID)
+			var users int64
+			require.NoError(t, model.DB.Model(&model.User{}).Count(&users).Error)
+			assert.EqualValues(t, 1, users)
+			if failure == "invalid" || failure == "missing" || failure == "insert-failed" {
+				_, err := model.GetAuthFlow(token, model.AuthFlowMatch{Purpose: model.AuthFlowPurposeLinuxDORegister, Provider: "linuxdo"})
+				assert.NoError(t, err, "failed registration must leave authorization retryable")
+			}
+		})
+	}
+}
+
+func TestLinuxDOInviteConcurrentSingleUse(t *testing.T) {
+	for _, competingIdentity := range []bool{false, true} {
+		t.Run(fmt.Sprintf("different-identities=%t", competingIdentity), func(t *testing.T) {
+			creator := setupLinuxDOInviteTest(t)
+			codes, err := model.GenerateLinuxDOInvites(creator.Id, 2)
+			require.NoError(t, err)
+			tokens := []string{issueLinuxDORegistrationTestFlow(t, "301", 2, ""), issueLinuxDORegistrationTestFlow(t, "301", 2, "")}
+			usedCodes := []string{codes[0].Code, codes[1].Code}
+			if competingIdentity {
+				tokens[1] = issueLinuxDORegistrationTestFlow(t, "302", 2, "")
+				usedCodes[1] = codes[0].Code
+			}
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			results := make(chan bool, 2)
+			for i := range 2 {
+				wg.Go(func() {
+					<-start
+					body, err := common.Marshal(map[string]string{"flow_token": tokens[i], "invite_code": usedCodes[i]})
+					if err != nil {
+						results <- false
+						return
+					}
+					response := httptest.NewRecorder()
+					ctx, _ := gin.CreateTestContext(response)
+					ctx.Request = httptest.NewRequest("POST", "/api/oauth/linuxdo/register", strings.NewReader(string(body)))
+					ctx.Request.Header.Set("Content-Type", "application/json")
+					ctx.Request.AddCookie(&http.Cookie{Name: linuxDOBrowserCookieName(tokens[i]), Value: tokens[i]})
+					RegisterLinuxDOWithInvite(ctx)
+					var result securityEnrollmentResponse
+					if common.Unmarshal(response.Body.Bytes(), &result) != nil {
+						results <- false
+						return
+					}
+					results <- result.Success
+				})
+			}
+			close(start)
+			wg.Wait()
+			close(results)
+			successes := 0
+			for success := range results {
+				if success {
+					successes++
+				}
+			}
+			assert.Equal(t, 1, successes)
+			var users, used int64
+			require.NoError(t, model.DB.Model(&model.User{}).Count(&users).Error)
+			require.NoError(t, model.DB.Model(&model.LinuxDOInvite{}).Where("status = ?", model.LinuxDOInviteUsed).Count(&used).Error)
+			assert.EqualValues(t, 2, users)
+			assert.EqualValues(t, 1, used)
+		})
+	}
+}
+
+func TestLinuxDOInviteManagementDoesNotExposeStoredCodes(t *testing.T) {
+	creator := setupLinuxDOInviteTest(t)
+	codes, err := model.GenerateLinuxDOInvites(creator.Id, 2)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.AutoMigrate(&model.LinuxDOInvite{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.LinuxDOInvite{}))
+	list, total, err := model.GetLinuxDOInvites(0, 20)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	encoded, err := common.Marshal(list)
+	require.NoError(t, err)
+	for _, code := range codes {
+		assert.NotContains(t, string(encoded), code.Code)
+	}
+	assert.NotContains(t, string(encoded), "code_hash")
+	require.NoError(t, model.DisableLinuxDOInvite(codes[0].Id))
+	assert.Error(t, model.DisableLinuxDOInvite(codes[0].Id))
+	assert.Error(t, model.DisableLinuxDOInvite(999999))
+	for _, count := range []int{0, 101} {
+		_, err := model.GenerateLinuxDOInvites(creator.Id, count)
+		assert.Error(t, err)
+	}
+	var stored model.User
+	require.NoError(t, model.DB.First(&stored, creator.Id).Error)
+	assert.Equal(t, creator.Username, stored.Username)
+}
+
+func TestLinuxDOInviteRejectsCrossBrowserAndCSRF(t *testing.T) {
+	creator := setupLinuxDOInviteTest(t)
+	codes, err := model.GenerateLinuxDOInvites(creator.Id, 1)
+	require.NoError(t, err)
+	token := issueLinuxDORegistrationTestFlow(t, "401", 2, "")
+	body, err := common.Marshal(map[string]string{"flow_token": token, "invite_code": codes[0].Code})
+	require.NoError(t, err)
+	for _, attack := range []string{"no-cookie", "wrong-cookie", "cross-origin", "cross-site", "form"} {
+		t.Run(attack, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest("POST", "https://example.com/api/oauth/linuxdo/register", strings.NewReader(string(body)))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+			if attack != "no-cookie" {
+				value := token
+				if attack == "wrong-cookie" {
+					value = "another-browser"
+				}
+				ctx.Request.AddCookie(&http.Cookie{Name: linuxDOBrowserCookieName(token), Value: value})
+			}
+			if attack == "cross-origin" {
+				ctx.Request.Header.Set("Origin", "https://evil.example.com")
+			}
+			if attack == "cross-site" {
+				ctx.Request.Header.Set("Sec-Fetch-Site", "cross-site")
+			}
+			if attack == "form" {
+				ctx.Request.Header.Set("Content-Type", "text/plain")
+			}
+			RegisterLinuxDOWithInvite(ctx)
+			var result securityEnrollmentResponse
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
+			assert.False(t, result.Success, recorder.Body.String())
+			assert.Empty(t, recorder.Header().Values("Set-Cookie"))
+			_, err := model.GetAuthFlow(token, model.AuthFlowMatch{Purpose: model.AuthFlowPurposeLinuxDORegister, Provider: "linuxdo"})
+			assert.NoError(t, err)
+		})
+	}
+	response, result := submitLinuxDORegistrationTest(t, token, codes[0].Code)
+	assert.True(t, result.Success, response.Body.String())
+}
+
+func TestLinuxDOInviteOAuthStateBoundToStartingBrowser(t *testing.T) {
+	setupLinuxDOInviteTest(t)
+	response := securityEnrollmentRequest("POST", "/api/oauth/state", `{"provider":"linuxdo","intent":"login"}`, "", service.AuthIdentity{}, GenerateOAuthCode)
+	var issued struct {
+		Success bool `json:"success"`
+		Data    struct {
+			FlowToken string `json:"flow_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &issued))
+	require.True(t, issued.Success, response.Body.String())
+	cookies := response.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.True(t, cookies[0].HttpOnly)
+	assert.Equal(t, http.SameSiteLaxMode, cookies[0].SameSite)
+	assert.Equal(t, int(oauthAuthFlowTTL.Seconds()), cookies[0].MaxAge)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest("GET", "/api/oauth/linuxdo?state="+issued.Data.FlowToken+"&code=foreign-browser", nil)
+	ctx.Params = gin.Params{{Key: "provider", Value: "linuxdo"}}
+	HandleOAuth(ctx)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "State parameter is empty or mismatched")
+	_, err := model.GetAuthFlow(issued.Data.FlowToken, model.AuthFlowMatch{Purpose: model.AuthFlowPurposeOAuth, Provider: "linuxdo"})
+	assert.NoError(t, err)
+}
+
+func TestLinuxDOInviteProviderIdentityDoesNotRejectExistingLowLevelUsers(t *testing.T) {
+	setupLinuxDOInviteTest(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":501,"username":"existing-linux-user","name":"Existing user","trust_level":0,"active":true,"silenced":false}`))
+	}))
+	defer server.Close()
+	t.Setenv("LINUX_DO_USER_ENDPOINT", server.URL)
+	identity, err := (&oauth.LinuxDOProvider{}).GetUserInfo(context.Background(), &oauth.OAuthToken{AccessToken: "provider-test-token"})
+	require.NoError(t, err)
+	assert.Equal(t, "501", identity.ProviderUserID)
+	assert.Equal(t, 0, identity.Extra["trust_level"])
+}
+
+func TestLinuxDOInviteDisabledExistingAccountCannotLogin(t *testing.T) {
+	user := setupLinuxDOInviteTest(t)
+	require.NoError(t, model.DB.Model(user).Updates(map[string]any{"linux_do_id": "601", "status": common.UserStatusDisabled}).Error)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest("GET", "/api/oauth/linuxdo", nil)
+	handleOAuthLogin(ctx, &oauth.LinuxDOProvider{}, &oauth.OAuthUser{ProviderUserID: "601", Extra: map[string]any{"trust_level": 0}}, &oauth.OAuthToken{}, &model.AuthFlow{Payload: "{}"})
+	var result securityEnrollmentResponse
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
+	assert.False(t, result.Success)
+	assert.Equal(t, "User has been banned", result.Message)
+	assert.Empty(t, recorder.Header().Values("Set-Cookie"))
+}
+
+func TestLinuxDOInviteOccupiedProviderAndSubjectUsernamesRemainRegistrable(t *testing.T) {
+	creator := setupLinuxDOInviteTest(t)
+	for i, name := range []string{"linux-user-701", "linuxdo_701"} {
+		require.NoError(t, model.DB.Create(&model.User{Username: name, AffCode: fmt.Sprintf("occupied-%d", i), Status: common.UserStatusEnabled}).Error)
+	}
+	codes, err := model.GenerateLinuxDOInvites(creator.Id, 1)
+	require.NoError(t, err)
+	token := issueLinuxDORegistrationTestFlow(t, "701", 2, "")
+	response, result := submitLinuxDORegistrationTest(t, token, codes[0].Code)
+	require.True(t, result.Success, response.Body.String())
+	var user model.User
+	require.NoError(t, model.DB.Where("linux_do_id = ?", "701").First(&user).Error)
+	assert.True(t, strings.HasPrefix(user.Username, "linuxdo_"))
+	assert.LessOrEqual(t, len(user.Username), model.UserNameMaxLength)
+	assert.NotEqual(t, "linuxdo_701", user.Username)
+	var invite model.LinuxDOInvite
+	require.NoError(t, model.DB.First(&invite, codes[0].Id).Error)
+	assert.Equal(t, model.LinuxDOInviteUsed, invite.Status)
+	assert.Equal(t, user.Id, invite.UsedBy)
+}

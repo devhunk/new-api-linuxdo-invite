@@ -450,6 +450,11 @@ export function formatDuration(
  * translatable instead of being frozen to whatever language was written to DB.
  */
 const AUDIT_TEMPLATES: Record<string, string> = {
+  'user.linuxdo_register':
+    'Registered a LinuxDO account with invitation {{invitation_id}}',
+  'admin.linuxdo_invite_create': 'Created {{count}} LinuxDO invitation codes',
+  'admin.linuxdo_invite_disable':
+    'Disabled LinuxDO invitation {{invitation_id}}',
   'token.create': 'API token creation',
   'token.update': 'API token configuration update',
   'token.status_update': 'API token status update',
