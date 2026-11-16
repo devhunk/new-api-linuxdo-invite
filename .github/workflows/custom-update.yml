@@ -112,7 +112,7 @@ jobs:
         run: |
           base_version=$(python3 -c 'import json,pathlib; p=pathlib.Path("scripts/custom-upstream-version.json"); print(json.loads(p.read_text())["tag"] if p.exists() else "")')
           if [ -z "$base_version" ]; then base_version=$(git describe --tags --abbrev=0); fi
-          version="${base_version}-custom.${CANDIDATE_SHA:0:12}"
+          version="${base_version}+custom.${CANDIDATE_SHA:0:12}"
           printf '%s\n' "$version" > VERSION
           printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Select private repository image

@@ -8,7 +8,7 @@
 - `main` 为定制版本；人民币充值与邀请码改动独立提交。功能分支合入后仍保留其提交。
 - 升级来源是官方 `GET /repos/QuantumNous/new-api/releases/latest`，不跟随开发主分支。GitHub 标记为 Latest 的版本允许名称含 RC，但不接受 API 标为 `draft` 或 `prerelease` 的对象。
 - `scripts/custom-upstream-version.json` 记录上次整合的官方发布标签及 SHA。升级通过 merge 保留定制提交，遇冲突中止。
-- 每次镜像构建使用 `上游版本-custom.提交前12位` 作为运行版本，镜像标签为完整提交 SHA；实际部署固定到 `ghcr.io/devhunk/new-api@sha256:…`。
+- 每次镜像构建使用 `上游版本+custom.提交前12位` 作为运行版本，保留官方版本比较与更新提示能力。镜像标签为完整提交 SHA；实际部署固定到 `ghcr.io/devhunk/new-api@sha256:…`。
 
 ## 自动发现官方更新
 
