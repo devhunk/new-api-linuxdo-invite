@@ -7788,6 +7788,13 @@
     "Registered a LinuxDO account with invitation {{invitation_id}}": "Аккаунт LinuxDO зарегистрирован по приглашению {{invitation_id}}",
     "Created {{count}} LinuxDO invitation codes": "Создано кодов приглашений LinuxDO: {{count}}",
     "Disabled LinuxDO invitation {{invitation_id}}": "Приглашение LinuxDO {{invitation_id}} отключено",
-    "Invitation code ID": "ID кода приглашения"
-  }
+    "Invitation code ID": "ID кода приглашения",
+    "Site monitoring": "Мониторинг сайта",
+    "Running for": "Время работы",
+    "Total token usage": "Общее использование токенов",
+    "Input + output tokens · updated every minute": "Токены ввода + вывода · обновление каждую минуту",
+    "Temporarily unavailable": "Временно недоступно",
+    "Data may be out of date": "Данные могут быть устаревшими"
+  },
+  "Site monitoring temporarily unavailable": "Мониторинг сайта временно недоступен"
 }

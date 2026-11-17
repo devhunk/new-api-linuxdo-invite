@@ -26,7 +26,14 @@ import { useTheme } from '@/context/theme-provider'
 import { isLikelyHtml } from '@/lib/content-format'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { CTA, Features, Hero, HowItWorks, Stats } from './components'
+import {
+  CTA,
+  Features,
+  Hero,
+  HowItWorks,
+  SiteStatsBoard,
+  Stats,
+} from './components'
 import { useHomePageContent } from './hooks'
 
 export function Home() {
@@ -97,12 +104,15 @@ export function Home() {
     if (contentIsHtml) {
       return (
         <PublicLayout showMainContainer={false}>
-          <RichContent
-            mode='html'
-            htmlVariant='isolated'
-            content={content}
-            className='custom-home-content'
-          />
+          <main className='pt-16'>
+            <SiteStatsBoard />
+            <RichContent
+              mode='html'
+              htmlVariant='isolated'
+              content={content}
+              className='custom-home-content [&_.io-home]:pb-0'
+            />
+          </main>
         </PublicLayout>
       )
     }
@@ -110,6 +120,7 @@ export function Home() {
     return (
       <PublicLayout>
         <div className='mx-auto max-w-6xl px-4 py-8'>
+          <SiteStatsBoard />
           <RichContent
             mode='markdown'
             content={content}
@@ -122,6 +133,7 @@ export function Home() {
 
   return (
     <PublicLayout showMainContainer={false}>
+      <SiteStatsBoard />
       <Hero isAuthenticated={isAuthenticated} />
       <Stats />
       <Features />

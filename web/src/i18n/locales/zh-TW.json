@@ -7788,6 +7788,13 @@
     "Registered a LinuxDO account with invitation {{invitation_id}}": "使用邀請碼 {{invitation_id}} 註冊了 LinuxDO 帳號",
     "Created {{count}} LinuxDO invitation codes": "產生了 {{count}} 個 LinuxDO 邀請碼",
     "Disabled LinuxDO invitation {{invitation_id}}": "停用了 LinuxDO 邀請碼 {{invitation_id}}",
-    "Invitation code ID": "邀請碼 ID"
-  }
+    "Invitation code ID": "邀請碼 ID",
+    "Site monitoring": "站點監控",
+    "Running for": "本站已運行",
+    "Total token usage": "本站累計 Token 用量",
+    "Input + output tokens · updated every minute": "輸入 + 輸出 Token · 每分鐘更新",
+    "Temporarily unavailable": "暫時無法取得",
+    "Data may be out of date": "資料可能不是最新狀態"
+  },
+  "Site monitoring temporarily unavailable": "站點監控暫時無法取得"
 }

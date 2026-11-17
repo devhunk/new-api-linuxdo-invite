@@ -7788,6 +7788,13 @@
     "Registered a LinuxDO account with invitation {{invitation_id}}": "Đã đăng ký tài khoản LinuxDO bằng lời mời {{invitation_id}}",
     "Created {{count}} LinuxDO invitation codes": "Đã tạo {{count}} mã mời LinuxDO",
     "Disabled LinuxDO invitation {{invitation_id}}": "Đã vô hiệu hóa lời mời LinuxDO {{invitation_id}}",
-    "Invitation code ID": "ID mã mời"
-  }
+    "Invitation code ID": "ID mã mời",
+    "Site monitoring": "Giám sát trang web",
+    "Running for": "Thời gian hoạt động",
+    "Total token usage": "Tổng lượng token đã sử dụng",
+    "Input + output tokens · updated every minute": "Token đầu vào + đầu ra · cập nhật mỗi phút",
+    "Temporarily unavailable": "Tạm thời không khả dụng",
+    "Data may be out of date": "Dữ liệu có thể đã cũ"
+  },
+  "Site monitoring temporarily unavailable": "Giám sát trang web tạm thời không khả dụng"
 }
