@@ -7788,6 +7788,13 @@
     "Registered a LinuxDO account with invitation {{invitation_id}}": "Registered a LinuxDO account with invitation {{invitation_id}}",
     "Created {{count}} LinuxDO invitation codes": "Created {{count}} LinuxDO invitation codes",
     "Disabled LinuxDO invitation {{invitation_id}}": "Disabled LinuxDO invitation {{invitation_id}}",
-    "Invitation code ID": "Invitation code ID"
-  }
+    "Invitation code ID": "Invitation code ID",
+    "Site monitoring": "Site monitoring",
+    "Running for": "Running for",
+    "Total token usage": "Total token usage",
+    "Input + output tokens · updated every minute": "Input + output tokens · updated every minute",
+    "Temporarily unavailable": "Temporarily unavailable",
+    "Data may be out of date": "Data may be out of date"
+  },
+  "Site monitoring temporarily unavailable": "Site monitoring temporarily unavailable"
 }

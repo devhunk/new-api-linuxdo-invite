@@ -37,3 +37,16 @@ export interface HomePageContentResult {
   isLoaded: boolean
   isUrl: boolean
 }
+
+export interface SiteStats {
+  launched_at: number
+  total_tokens: number
+  server_time: number
+  updated_at: number
+}
+
+export interface SiteStatsResponse {
+  success: boolean
+  message?: string
+  data?: SiteStats
+}

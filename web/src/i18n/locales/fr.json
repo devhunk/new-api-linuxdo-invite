@@ -7788,6 +7788,13 @@
     "Registered a LinuxDO account with invitation {{invitation_id}}": "Compte LinuxDO inscrit avec l’invitation {{invitation_id}}",
     "Created {{count}} LinuxDO invitation codes": "{{count}} codes d’invitation LinuxDO créés",
     "Disabled LinuxDO invitation {{invitation_id}}": "Invitation LinuxDO {{invitation_id}} désactivée",
-    "Invitation code ID": "ID du code d’invitation"
-  }
+    "Invitation code ID": "ID du code d’invitation",
+    "Site monitoring": "Surveillance du site",
+    "Running for": "En service depuis",
+    "Total token usage": "Utilisation totale des tokens",
+    "Input + output tokens · updated every minute": "Tokens d’entrée + sortie · actualisé chaque minute",
+    "Temporarily unavailable": "Temporairement indisponible",
+    "Data may be out of date": "Les données sont peut-être obsolètes"
+  },
+  "Site monitoring temporarily unavailable": "La surveillance du site est temporairement indisponible"
 }

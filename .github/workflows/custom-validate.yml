@@ -81,6 +81,8 @@ jobs:
           done
       - name: Exercise CNY persistence on SQLite, MySQL and PostgreSQL
         run: go test ./controller -run '^TestCNYTopUpDatabaseMatrix$' -count=1 -v
+      - name: Exercise public site totals on SQLite, MySQL and PostgreSQL
+        run: go test ./controller -run '^TestSiteStatsDatabaseMatrix$' -count=1 -v
       - name: Test update preparation and deployment failure handling
         run: python3 scripts/custom-pipeline-test.py -v
 

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
 
-import type { HomePageContentResponse } from './types'
+import type { HomePageContentResponse, SiteStatsResponse } from './types'
 
 // ============================================================================
 // Home Page APIs
@@ -35,5 +35,10 @@ export async function getHomePageContent(): Promise<HomePageContentResponse> {
   const res = await api.get('/api/home_page_content', {
     headers: { 'Cache-Control': null },
   })
+  return res.data
+}
+
+export async function getSiteStats(): Promise<SiteStatsResponse> {
+  const res = await api.get('/api/site_stats')
   return res.data
 }

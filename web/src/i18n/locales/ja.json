@@ -7788,6 +7788,13 @@
     "Registered a LinuxDO account with invitation {{invitation_id}}": "招待 {{invitation_id}} で LinuxDO アカウントを登録しました",
     "Created {{count}} LinuxDO invitation codes": "LinuxDO 招待コードを {{count}} 件生成しました",
     "Disabled LinuxDO invitation {{invitation_id}}": "LinuxDO 招待 {{invitation_id}} を無効化しました",
-    "Invitation code ID": "招待コード ID"
-  }
+    "Invitation code ID": "招待コード ID",
+    "Site monitoring": "サイト監視",
+    "Running for": "稼働時間",
+    "Total token usage": "累計トークン使用量",
+    "Input + output tokens · updated every minute": "入力 + 出力トークン · 1 分ごとに更新",
+    "Temporarily unavailable": "一時的に利用できません",
+    "Data may be out of date": "データが古い可能性があります"
+  },
+  "Site monitoring temporarily unavailable": "サイト監視を一時的に取得できません"
 }
