@@ -30,12 +30,30 @@ vi.mock('../api', () => ({ getSiteStats }))
 const launchedAt = 1794672000
 let client: QueryClient
 
-function response(totalTokens: number, updatedAt: number) {
+function response(
+  totalTokens: number,
+  updatedAt: number,
+  overrides: Partial<{
+    total_requests: number
+    today_tokens: number
+    today_requests: number
+    active_users_today: number
+    total_users: number
+    enabled_models: number
+  }> = {}
+) {
   return {
     success: true,
     data: {
       launched_at: launchedAt,
       total_tokens: totalTokens,
+      total_requests: 0,
+      today_tokens: 0,
+      today_requests: 0,
+      active_users_today: 0,
+      total_users: 0,
+      enabled_models: 0,
+      ...overrides,
       server_time: updatedAt,
       updated_at: updatedAt,
     },
@@ -80,7 +98,7 @@ describe('site monitoring board', () => {
 
     renderBoard()
     const uptimeCard = within(statsRegion())
-    expect(uptimeCard.getByText('0')).toBeVisible()
+    expect(uptimeCard.getByLabelText('Running for')).toHaveTextContent('0')
     expect(uptimeCard.queryByLabelText('Elapsed time')).not.toBeInTheDocument()
   })
 
@@ -93,7 +111,7 @@ describe('site monitoring board', () => {
     )
 
     renderBoard()
-    expect(document.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3)
+    expect(document.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(8)
 
     await act(async () => rejectRequest(new Error('offline')))
 
@@ -116,6 +134,21 @@ describe('site monitoring board', () => {
     renderBoard()
 
     expect(await within(statsRegion()).findByText('1,23 Mio.')).toBeVisible()
+  })
+
+  it('formats Chinese totals with only 亿 and 万 units', async () => {
+    await i18next.changeLanguage('zhCN')
+    getSiteStats.mockResolvedValue(
+      response(885618242, launchedAt, {
+        today_tokens: 12345,
+        total_users: 9999,
+      })
+    )
+    renderBoard()
+
+    expect(await within(statsRegion()).findByText('8亿8561万')).toBeVisible()
+    expect(within(statsRegion()).getByText('1万')).toBeVisible()
+    expect(within(statsRegion()).getByText('9999')).toBeVisible()
   })
 
   it('keeps the last successful total and marks it stale after a refresh fails', async () => {

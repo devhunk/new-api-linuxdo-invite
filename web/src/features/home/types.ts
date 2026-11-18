@@ -41,6 +41,12 @@ export interface HomePageContentResult {
 export interface SiteStats {
   launched_at: number
   total_tokens: number
+  total_requests: number
+  today_tokens: number
+  today_requests: number
+  active_users_today: number
+  total_users: number
+  enabled_models: number
   server_time: number
   updated_at: number
 }

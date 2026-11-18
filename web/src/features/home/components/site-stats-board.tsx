@@ -1,5 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Clock3 } from 'lucide-react'
+import {
+  Activity,
+  Boxes,
+  CalendarDays,
+  Clock3,
+  MessageSquare,
+  UserPlus,
+  Users,
+  Zap,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -18,41 +27,61 @@ const CHINESE_NUMBER_SCALES = [
   { value: 10_000, suffix: '万' },
 ] as const
 
-function formatPreciseChineseNumber(
+function formatChineseUnitNumber(
   value: number,
   locale: string | undefined
 ): string {
-  let remaining = Math.floor(value)
+  const remaining = Math.max(0, Math.floor(value))
+  const formatter = Intl.NumberFormat(locale, { useGrouping: false })
   const parts: string[] = []
+  let rest = remaining
   for (const scale of CHINESE_NUMBER_SCALES) {
-    const amount = Math.floor(remaining / scale.value)
+    const amount = Math.floor(rest / scale.value)
     if (amount > 0) {
-      parts.push(
-        `${Intl.NumberFormat(locale, { useGrouping: false }).format(amount)}${scale.suffix}`
-      )
-      remaining -= amount * scale.value
+      parts.push(`${formatter.format(amount)}${scale.suffix}`)
+      rest -= amount * scale.value
     }
   }
-  if (remaining > 0 || parts.length === 0) {
-    parts.push(
-      Intl.NumberFormat(locale, { useGrouping: false }).format(remaining)
-    )
+  if (parts.length === 0) {
+    return formatter.format(remaining)
   }
   return parts.join('')
 }
 
-function formatPreciseCompactNumber(
-  value: number,
-  locale: string | undefined
-): string {
+function formatSiteNumber(value: number, locale: string | undefined): string {
   const isChinese = locale === 'zh-CN' || locale === 'zh-TW'
   if (isChinese) {
-    return formatPreciseChineseNumber(value, locale)
+    return formatChineseUnitNumber(value, locale)
   }
   return Intl.NumberFormat(locale, {
     notation: 'compact',
     maximumFractionDigits: 2,
   }).format(value)
+}
+
+interface MetricTileProps {
+  icon: ReactNode
+  label: string
+  value: string
+  loading: boolean
+}
+
+function MetricTile({ icon, label, value, loading }: MetricTileProps) {
+  return (
+    <div className='px-5 py-4 sm:px-6'>
+      <div className='text-muted-foreground flex items-center gap-2 text-xs'>
+        {icon}
+        {label}
+      </div>
+      {loading ? (
+        <Skeleton className='mt-3 h-6 w-20' />
+      ) : (
+        <p className='mt-2 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl'>
+          {value}
+        </p>
+      )}
+    </div>
+  )
 }
 
 export function SiteStatsBoard() {
@@ -74,28 +103,77 @@ export function SiteStatsBoard() {
 
   const stats = statsQuery.data?.data
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  let runningDays: number | null = null
-  if (stats) {
-    runningDays = Math.max(
-      0,
-      Math.floor((stats.server_time - stats.launched_at) / 86400)
-    )
-  }
-
+  const isLoading = statsQuery.isLoading
   const unavailable = statsQuery.isError && !stats
   const stale = statsQuery.isRefetchError && !!stats
-  let totalTokens = t('Temporarily unavailable')
+
+  const runningDays = stats
+    ? Math.max(0, Math.floor((stats.server_time - stats.launched_at) / 86400))
+    : null
+
+  const unavailableValue = t('Temporarily unavailable')
+  const metric = (value: number | null | undefined) =>
+    value == null ? unavailableValue : formatSiteNumber(value, locale)
+  const tileValue = (value: number | null | undefined) =>
+    value == null ? '—' : formatSiteNumber(value, locale)
+
+  const tiles = [
+    {
+      key: 'total_requests',
+      icon: <MessageSquare className='size-3.5' aria-hidden='true' />,
+      label: t('Total requests'),
+      value: stats?.total_requests,
+    },
+    {
+      key: 'today_tokens',
+      icon: <Zap className='size-3.5' aria-hidden='true' />,
+      label: t('Tokens today'),
+      value: stats?.today_tokens,
+    },
+    {
+      key: 'today_requests',
+      icon: <CalendarDays className='size-3.5' aria-hidden='true' />,
+      label: t('Requests today'),
+      value: stats?.today_requests,
+    },
+    {
+      key: 'active_users_today',
+      icon: <Users className='size-3.5' aria-hidden='true' />,
+      label: t('Active users today'),
+      value: stats?.active_users_today,
+    },
+    {
+      key: 'total_users',
+      icon: <UserPlus className='size-3.5' aria-hidden='true' />,
+      label: t('Registered users'),
+      value: stats?.total_users,
+    },
+    {
+      key: 'enabled_models',
+      icon: <Boxes className='size-3.5' aria-hidden='true' />,
+      label: t('Available models'),
+      value: stats?.enabled_models,
+    },
+  ]
+
+  let updatedLabel = ''
   if (stats) {
-    totalTokens = formatPreciseCompactNumber(stats.total_tokens, locale)
+    updatedLabel = t('Updated at {{time}}', {
+      time: new Intl.DateTimeFormat(locale, {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(stats.updated_at * 1000)),
+    })
   }
+
   let runningContent: ReactNode
-  if (statsQuery.isLoading) {
+  if (isLoading) {
     runningContent = (
       <div className='mt-5'>
         <Skeleton className='h-12 w-24' />
       </div>
     )
-  } else if (unavailable) {
+  } else if (unavailable || runningDays == null) {
     runningContent = (
       <p className='text-muted-foreground mt-5 font-medium'>
         {t('Temporarily unavailable')}
@@ -104,12 +182,13 @@ export function SiteStatsBoard() {
   } else {
     runningContent = (
       <div className='mt-4 flex items-baseline gap-1.5 tabular-nums'>
-        <div className='flex items-baseline gap-1.5'>
-          <span className='text-4xl leading-none font-semibold tracking-tight sm:text-5xl'>
-            {formatNumber(runningDays, locale)}
-          </span>
-          <span className='text-muted-foreground text-sm'>{t('days')}</span>
-        </div>
+        <span
+          className='text-4xl leading-none font-semibold tracking-tight sm:text-5xl'
+          aria-label={t('Running for')}
+        >
+          {formatNumber(runningDays, locale)}
+        </span>
+        <span className='text-muted-foreground text-sm'>{t('days')}</span>
       </div>
     )
   }
@@ -126,7 +205,16 @@ export function SiteStatsBoard() {
             IODEVO
           </span>
           <span className='text-muted-foreground ml-auto text-xs'>
-            {t('Site monitoring')}
+            {stale ? (
+              <span className='text-amber-600 dark:text-amber-400'>
+                {t('Data may be out of date')}
+              </span>
+            ) : (
+              <>
+                {t('Site monitoring')}
+                {updatedLabel ? ` · ${updatedLabel}` : ''}
+              </>
+            )}
           </span>
         </div>
         <div className='divide-border/60 grid divide-y sm:grid-cols-[1.05fr_1fr] sm:divide-x sm:divide-y-0'>
@@ -142,27 +230,28 @@ export function SiteStatsBoard() {
               <Activity className='size-4' aria-hidden='true' />
               {t('Total token usage')}
             </div>
-            {statsQuery.isLoading ? (
-              <>
-                <Skeleton className='mt-5 h-10 w-11/12' />
-                <Skeleton className='mt-4 h-4 w-3/5' />
-              </>
+            {isLoading ? (
+              <Skeleton className='mt-5 h-10 w-11/12' />
             ) : (
-              <>
-                <p
-                  className='mt-4 text-3xl leading-tight font-semibold tracking-tight tabular-nums sm:text-4xl'
-                  aria-label={t('Total token usage')}
-                >
-                  {totalTokens}
-                </p>
-                <p className='text-muted-foreground mt-3 text-xs'>
-                  {stale
-                    ? t('Data may be out of date')
-                    : t('Input + output tokens · updated every minute')}
-                </p>
-              </>
+              <p
+                className='mt-4 text-3xl leading-tight font-semibold tracking-tight tabular-nums sm:text-4xl'
+                aria-label={t('Total token usage')}
+              >
+                {metric(stats?.total_tokens)}
+              </p>
             )}
           </div>
+        </div>
+        <div className='border-border/60 grid grid-cols-2 divide-x divide-y border-t sm:grid-cols-3'>
+          {tiles.map((tile) => (
+            <MetricTile
+              key={tile.key}
+              icon={tile.icon}
+              label={tile.label}
+              value={tileValue(tile.value)}
+              loading={isLoading}
+            />
+          ))}
         </div>
       </Card>
     </section>

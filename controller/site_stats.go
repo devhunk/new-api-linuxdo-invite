@@ -10,12 +10,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+var siteLocation = time.FixedZone("UTC+8", 8*60*60)
+
 // The site's opening date is independent of process restarts and upgrades.
-var siteLaunchedAt = time.Date(2026, time.November, 15, 0, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60)).Unix()
+var siteLaunchedAt = time.Date(2026, time.November, 15, 0, 0, 0, 0, siteLocation).Unix()
 
 var siteStatsCache struct {
 	sync.Mutex
-	totalTokens int64
+	stats       model.SiteStats
 	refreshedAt time.Time
 	err         error
 }
@@ -29,11 +31,13 @@ func GetSiteStats(c *gin.Context) {
 	}
 	if time.Since(siteStatsCache.refreshedAt) >= ttl {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
-		siteStatsCache.totalTokens, siteStatsCache.err = model.GetSiteTotalTokens(ctx)
+		now := time.Now().In(siteLocation)
+		todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, siteLocation).Unix()
+		siteStatsCache.stats, siteStatsCache.err = model.GetSiteStats(ctx, todayStart)
 		cancel()
 		siteStatsCache.refreshedAt = time.Now()
 	}
-	total, updatedAt, err := siteStatsCache.totalTokens, siteStatsCache.refreshedAt.Unix(), siteStatsCache.err
+	stats, updatedAt, err := siteStatsCache.stats, siteStatsCache.refreshedAt.Unix(), siteStatsCache.err
 	siteStatsCache.Unlock()
 
 	c.Header("Cache-Control", "no-store")
@@ -44,10 +48,16 @@ func GetSiteStats(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"launched_at":  siteLaunchedAt,
-			"total_tokens": total,
-			"updated_at":   updatedAt,
-			"server_time":  time.Now().Unix(),
+			"launched_at":        siteLaunchedAt,
+			"total_tokens":       stats.TotalTokens,
+			"total_requests":     stats.TotalRequests,
+			"today_tokens":       stats.TodayTokens,
+			"today_requests":     stats.TodayRequests,
+			"active_users_today": stats.ActiveUsersToday,
+			"total_users":        stats.TotalUsers,
+			"enabled_models":     stats.EnabledModels,
+			"updated_at":         updatedAt,
+			"server_time":        time.Now().Unix(),
 		},
 	})
 }
