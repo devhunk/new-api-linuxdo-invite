@@ -1,0 +1,179 @@
+/*
+Neobrutalism theme for the public home page.
+
+Tokens are scoped to `.nb-page` so the dashboard keeps its existing look.
+Only variables are redefined; every descendant that already uses shadcn
+tokens (background, border, muted, primary) inherits the chunky treatment.
+*/
+.nb-page {
+  --nb-bg: #fff6e5;
+  --nb-panel: #ffffff;
+  --nb-ink: #0a0a0a;
+  --nb-muted: #4b4740;
+  --nb-line: #0a0a0a;
+  --nb-yellow: #ffd84d;
+  --nb-green: #05e17a;
+  --nb-cream: #fdebc8;
+  --nb-red: #ff7a66;
+
+  --background: var(--nb-bg);
+  --foreground: var(--nb-ink);
+  --card: var(--nb-panel);
+  --card-foreground: var(--nb-ink);
+  --popover: var(--nb-panel);
+  --popover-foreground: var(--nb-ink);
+  --primary: var(--nb-yellow);
+  --primary-foreground: var(--nb-ink);
+  --secondary: var(--nb-panel);
+  --secondary-foreground: var(--nb-ink);
+  --muted: var(--nb-cream);
+  --muted-foreground: var(--nb-muted);
+  --accent: var(--nb-cream);
+  --accent-foreground: var(--nb-ink);
+  --border: var(--nb-line);
+  --input: var(--nb-line);
+  --ring: var(--nb-line);
+  --radius: 5px;
+
+  background: var(--nb-bg);
+  color: var(--nb-ink);
+}
+
+.dark .nb-page {
+  --nb-bg: #141310;
+  --nb-panel: #1d1b16;
+  --nb-ink: #f7f2e4;
+  --nb-muted: #b7b0a0;
+  --nb-line: #f7f2e4;
+  --nb-cream: #2a261e;
+  --nb-red: #ff7a66;
+}
+
+/* Header buttons keep the layout but adopt the hard border + offset shadow. */
+.nb-page [data-slot='button'] {
+  border-radius: 5px;
+  box-shadow: 3px 3px 0 0 var(--nb-line);
+  border: 2px solid var(--nb-line);
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.nb-page [data-slot='button']:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 0 var(--nb-line);
+}
+
+/* Sections ease in as they enter the viewport. */
+.nb-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition:
+    opacity 0.7s cubic-bezier(0.22, 0.9, 0.24, 1),
+    transform 0.7s cubic-bezier(0.22, 0.9, 0.24, 1);
+}
+
+.nb-reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Cards lift with the shadow, keeping the reveal transform untouched. */
+.nb-card {
+  transition: box-shadow 0.2s ease;
+}
+
+.nb-card:hover {
+  box-shadow: 10px 10px 0 0 var(--nb-line);
+}
+
+.nb-page {
+  transition:
+    background-color 0.35s ease,
+    color 0.35s ease;
+}
+
+/* Chart line drawing. The path is given its full length via `--nb-len`
+   and the `is-on` class triggers the transition after mount. */
+.nb-line {
+  fill: none;
+  stroke: var(--nb-ink);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: var(--nb-len);
+  stroke-dashoffset: var(--nb-len);
+  transition: stroke-dashoffset 1.7s cubic-bezier(0.22, 0.9, 0.24, 1);
+}
+
+.nb-area {
+  opacity: 0;
+  transition: opacity 0.9s ease 0.55s;
+}
+
+.nb-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  opacity: 0;
+  transition:
+    transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.3s ease;
+}
+
+.nb-chart.is-on .nb-line {
+  stroke-dashoffset: 0;
+}
+
+.nb-chart.is-on .nb-area {
+  opacity: 1;
+}
+
+.nb-chart.is-on .nb-dot {
+  transform: scale(1);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-line {
+    transition: none;
+    stroke-dashoffset: 0;
+  }
+
+  .nb-area,
+  .nb-dot {
+    transition: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .nb-reveal {
+    transition: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .nb-card,
+  .nb-page {
+    transition: none;
+  }
+}
+
+/* The public header is a floating glass pill by default; the home page
+   replaces it with a full-width bar so the bento blocks read as one system. */
+.nb-page header > div {
+  max-width: none;
+  padding: 0;
+}
+
+.nb-page header nav {
+  height: 68px;
+  padding-inline: 24px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid var(--nb-line);
+  background: var(--nb-bg);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+

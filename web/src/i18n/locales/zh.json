@@ -7800,7 +7800,23 @@
     "Available models": "可用模型",
     "Updated at {{time}}": "更新于 {{time}}",
     "Temporarily unavailable": "暂时无法获取",
-    "Data may be out of date": "数据可能不是最新状态"
+    "Data may be out of date": "数据可能不是最新状态",
+    "Last 7 days": "近 7 天",
+    "Stable service since launch": "上线以来稳定服务",
+    "All models combined": "全部模型合计",
+    "{{count}} requests in the last 7 days": "近 7 天 {{count}} 次",
+    "Token usage": "Token 用量",
+    "Get started in three steps": "三步开始调用",
+    "Create an API key": "创建 API 密钥",
+    "Choose a model": "选择模型",
+    "Start chatting": "开始对话",
+    "Open Console → Tokens → Add token. The key starts with sk- and is shown once.": "控制台 → 令牌 → 添加令牌。密钥以 sk- 开头，只显示一次。",
+    "Browse the model marketplace for available models and pricing, then note the model name.": "在模型广场查看可用模型与价格，记下要使用的模型名称。",
+    "Enter the key in any compatible client, pick the model, and start the conversation.": "在任意兼容客户端中填入密钥，选择模型后即可开始对话。",
+    "Start calling now": "现在就开始调用",
+    "Sign up for trial credits": "注册即送体验额度",
+    "Create an API Key →": "创建 API Key →",
+    "AI API Gateway": "AI API 网关"
   },
   "Site monitoring temporarily unavailable": "站点监控暂时无法获取"
 }

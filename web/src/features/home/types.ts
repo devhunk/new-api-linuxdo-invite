@@ -56,3 +56,22 @@ export interface SiteStatsResponse {
   message?: string
   data?: SiteStats
 }
+
+export interface SiteTrendPoint {
+  date: string
+  tokens: number
+  requests: number
+  active_users: number
+}
+
+export interface SiteTrend {
+  days: SiteTrendPoint[]
+  updated_at: number
+  server_time: number
+}
+
+export interface SiteTrendResponse {
+  success: boolean
+  message?: string
+  data?: SiteTrend
+}
