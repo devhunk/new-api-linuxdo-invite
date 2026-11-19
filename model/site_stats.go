@@ -1,6 +1,9 @@
 package model
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // SiteStats holds site-wide aggregates exposed on the public home page.
 type SiteStats struct {
@@ -68,4 +71,96 @@ func GetSiteStats(ctx context.Context, todayStart int64) (SiteStats, error) {
 		return SiteStats{}, err
 	}
 	return stats, nil
+}
+
+// SiteTrendPoint is one day of site-wide usage, bucketed in UTC+8.
+type SiteTrendPoint struct {
+	Date        string `json:"date"`
+	Tokens      int64  `json:"tokens"`
+	Requests    int64  `json:"requests"`
+	ActiveUsers int64  `json:"active_users"`
+}
+
+const (
+	siteDaySeconds  = int64(86400)
+	siteUTCOffset   = int64(8 * 3600)
+	siteTrendMaxDay = 30
+)
+
+// DayIndex converts a unix timestamp to the site's local day index.
+func DayIndex(ts int64) int64 {
+	return (ts + siteUTCOffset) / siteDaySeconds
+}
+
+// GetSiteStatsTrend returns one point per day, oldest first, including days
+// without traffic. Durable rows are aggregated in SQL; the in-memory batch is
+// folded into the current day so the chart matches GetSiteStats.
+func GetSiteStatsTrend(ctx context.Context, startDay int64, days int) ([]SiteTrendPoint, error) {
+	if days < 1 {
+		days = 1
+	}
+	if days > siteTrendMaxDay {
+		days = siteTrendMaxDay
+	}
+
+	start := startDay*siteDaySeconds - siteUTCOffset
+	end := start + int64(days)*siteDaySeconds
+
+	var rows []struct {
+		DayIndex    int64
+		Tokens      int64
+		Requests    int64
+		ActiveUsers int64
+	}
+	err := DB.WithContext(ctx).Model(&QuotaData{}).
+		Select(`CAST(FLOOR((created_at + ?) / 86400.0) AS INTEGER) AS day_index,
+			COALESCE(SUM(token_used), 0) AS tokens,
+			COALESCE(SUM(count), 0) AS requests,
+			COUNT(DISTINCT user_id) AS active_users`, siteUTCOffset).
+		Where("created_at >= ? AND created_at < ?", start, end).
+		Group("day_index").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	points := make([]SiteTrendPoint, days)
+	byDay := make(map[int64]int, days)
+	for i := 0; i < days; i++ {
+		day := startDay + int64(i)
+		points[i].Date = time.Unix(day*siteDaySeconds-siteUTCOffset, 0).
+			In(time.FixedZone("UTC+8", int(siteUTCOffset))).
+			Format("2006-01-02")
+		byDay[day] = i
+	}
+	for _, row := range rows {
+		i, ok := byDay[row.DayIndex]
+		if !ok {
+			continue
+		}
+		points[i].Tokens = row.Tokens
+		points[i].Requests = row.Requests
+		points[i].ActiveUsers = row.ActiveUsers
+	}
+
+	CacheQuotaDataLock.Lock()
+	todayUsers := make(map[int]struct{})
+	for _, batch := range CacheQuotaData {
+		i, ok := byDay[DayIndex(batch.CreatedAt)]
+		if !ok {
+			continue
+		}
+		points[i].Tokens += int64(batch.TokenUsed)
+		points[i].Requests += int64(batch.Count)
+		if DayIndex(batch.CreatedAt) == startDay+int64(days)-1 {
+			todayUsers[batch.UserID] = struct{}{}
+		}
+	}
+	last := days - 1
+	if len(todayUsers) > int(points[last].ActiveUsers) {
+		points[last].ActiveUsers = int64(len(todayUsers))
+	}
+	CacheQuotaDataLock.Unlock()
+
+	return points, nil
 }

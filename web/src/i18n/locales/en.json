@@ -7800,7 +7800,23 @@
     "Available models": "Available models",
     "Updated at {{time}}": "Updated at {{time}}",
     "Temporarily unavailable": "Temporarily unavailable",
-    "Data may be out of date": "Data may be out of date"
+    "Data may be out of date": "Data may be out of date",
+    "Last 7 days": "Last 7 days",
+    "Stable service since launch": "Stable service since launch",
+    "All models combined": "All models combined",
+    "{{count}} requests in the last 7 days": "{{count}} requests in the last 7 days",
+    "Token usage": "Token usage",
+    "Get started in three steps": "Get started in three steps",
+    "Create an API key": "Create an API key",
+    "Choose a model": "Choose a model",
+    "Start chatting": "Start chatting",
+    "Open Console → Tokens → Add token. The key starts with sk- and is shown once.": "Open Console → Tokens → Add token. The key starts with sk- and is shown once.",
+    "Browse the model marketplace for available models and pricing, then note the model name.": "Browse the model marketplace for available models and pricing, then note the model name.",
+    "Enter the key in any compatible client, pick the model, and start the conversation.": "Enter the key in any compatible client, pick the model, and start the conversation.",
+    "Start calling now": "Start calling now",
+    "Sign up for trial credits": "Sign up for trial credits",
+    "Create an API Key →": "Create an API Key →",
+    "AI API Gateway": "AI API Gateway"
   },
   "Site monitoring temporarily unavailable": "Site monitoring temporarily unavailable"
 }
