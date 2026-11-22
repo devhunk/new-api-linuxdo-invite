@@ -77,7 +77,7 @@ export function LinuxDOInviteManager() {
       <div className='space-y-2 rounded-lg border p-4'>
         <p className='text-sm'>
           {t(
-            'New LinuxDO users must meet the minimum trust level and provide a one-time invitation code.'
+            'New LinuxDO users only need to meet the minimum trust level; invitation codes are no longer required for registration.'
           )}
         </p>
         <Button type='button' variant='outline' onClick={() => setOpen(true)}>
@@ -294,7 +294,9 @@ function LinuxDOInviteManagerDialog(props: { onClose: () => void }) {
           if (!nextOpen) setDisableTarget(null)
         }}
         title={t('Disable invitation code')}
-        desc={t('This invitation code will no longer allow registration.')}
+        desc={t(
+          'Disabling this invitation code no longer affects registration; it only makes this code unusable.'
+        )}
         confirmText={t('Disable')}
         isLoading={disable.isPending}
         handleConfirm={() => {
