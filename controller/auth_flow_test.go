@@ -1208,42 +1208,42 @@ func submitLinuxDORegistrationTest(t *testing.T, token, code string) (*httptest.
 	return response, result
 }
 
-func TestLinuxDOInviteAuthorizationDoesNotCreateUser(t *testing.T) {
+func TestLinuxDORegistrationAllowsTrustedUsersWithoutInvite(t *testing.T) {
 	setupLinuxDOInviteTest(t)
 	provider := &oauth.LinuxDOProvider{}
 	for _, level := range []int{1, 2, 4} {
+		subject := fmt.Sprint(100 + level)
+		identity := &oauth.OAuthUser{ProviderUserID: subject, Username: "linux-user", Extra: map[string]any{"trust_level": level}}
+		router := gin.New()
+		router.GET("/api/oauth/:provider", func(c *gin.Context) {
+			handleOAuthLogin(c, provider, identity, &oauth.OAuthToken{}, &model.AuthFlow{Payload: "{}"})
+		})
 		response := httptest.NewRecorder()
-		ctx, _ := gin.CreateTestContext(response)
-		ctx.Request = httptest.NewRequest("GET", "/api/oauth/linuxdo", nil)
-		flow := &model.AuthFlow{Payload: "{}"}
-		startedAt := time.Now()
-		handleOAuthLogin(ctx, provider, &oauth.OAuthUser{ProviderUserID: fmt.Sprint(100 + level), Username: "linux-user", Extra: map[string]any{"trust_level": level}}, &oauth.OAuthToken{}, flow)
+		router.ServeHTTP(response, httptest.NewRequest("GET", "/api/oauth/linuxdo", nil))
 		var result struct {
-			Success bool   `json:"success"`
-			Message string `json:"message"`
-			Data    struct {
-				RegistrationRequired bool   `json:"registration_required"`
-				FlowToken            string `json:"flow_token"`
-				ExpiresAt            int64  `json:"expires_at"`
-			} `json:"data"`
+			Success bool               `json:"success"`
+			Message string             `json:"message"`
+			Data    service.AuthBundle `json:"data"`
 		}
 		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
-		assert.Equal(t, level >= 2, result.Success, response.Body.String())
 		if level >= 2 {
-			assert.True(t, result.Data.RegistrationRequired)
-			assert.NotEmpty(t, result.Data.FlowToken)
-			assert.GreaterOrEqual(t, result.Data.ExpiresAt, startedAt.Add(oauthAuthFlowTTL).Unix())
-			assert.LessOrEqual(t, result.Data.ExpiresAt, time.Now().Add(oauthAuthFlowTTL).Unix())
-		} else {
-			assert.Equal(t, "Linux DO trust level does not meet the minimum required by administrator", result.Message)
+			require.True(t, result.Success, response.Body.String())
+			assert.NotEmpty(t, result.Data.AccessToken)
+			assert.Equal(t, "oauth:linuxdo", result.Data.Session.LoginMethod)
+			assert.NotEmpty(t, response.Header().Values("Set-Cookie"))
+			var user model.User
+			require.NoError(t, model.DB.Where("linux_do_id = ?", subject).First(&user).Error)
+			continue
 		}
+		assert.False(t, result.Success, response.Body.String())
+		assert.Equal(t, "Linux DO trust level does not meet the minimum required by administrator", result.Message)
 		for _, cookie := range response.Result().Cookies() {
 			assert.NotContains(t, cookie.Name, "refresh")
 		}
 	}
 	var users int64
 	require.NoError(t, model.DB.Model(&model.User{}).Count(&users).Error)
-	assert.EqualValues(t, 1, users)
+	assert.EqualValues(t, 3, users)
 }
 
 func TestLinuxDOInviteRegistrationAndReplay(t *testing.T) {
