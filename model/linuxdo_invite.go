@@ -9,7 +9,11 @@ import (
 	"strings"
 	"time"
 
+	sqlitedriver "github.com/glebarez/go-sqlite"
+	"github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+	sqlite "modernc.org/sqlite/lib"
 )
 
 const (
@@ -95,16 +99,33 @@ func DisableLinuxDOInvite(id int64) error {
 }
 
 // RegisterLinuxDOUserWithInviteWithTx joins the caller's auth-flow transaction.
-// The conditional first write and nullable unique subject enforce single use
-// and one registration per identity across SQLite, MySQL and PostgreSQL.
+// The conditional claim and nullable unique subject enforce single use and
+// prevent concurrent registration of the same identity.
 func RegisterLinuxDOUserWithInviteWithTx(tx *gorm.DB, user *User, code, affiliateCode string) error {
 	if tx == nil || user == nil || user.LinuxDOId == "" || len(strings.TrimSpace(code)) != 32 {
 		return ErrLinuxDOInviteUnavailable
+	}
+	// A permanently deleted account leaves its invitation history behind.
+	// Release that identity reservation while keeping the old code spent.
+	owner := tx.Unscoped().Model(&User{}).Select("1").Where("users.id = linux_do_invites.used_by")
+	orphan := tx.Model(&LinuxDOInvite{}).
+		Where("used_linuxdo_id = ? AND status = ? AND used_by > 0 AND NOT EXISTS (?)", user.LinuxDOId, LinuxDOInviteUsed, owner)
+	var previous LinuxDOInvite
+	if err := orphan.Session(&gorm.Session{}).Select("id").Limit(1).Find(&previous).Error; err != nil {
+		return err
+	}
+	if previous.Id != 0 {
+		if err := orphan.Where("id = ?", previous.Id).Update("used_linuxdo_id", nil).Error; err != nil {
+			return err
+		}
 	}
 	now := time.Now().Unix()
 	result := tx.Model(&LinuxDOInvite{}).Where("code_hash = ? AND status = ?", linuxDOInviteHash(code), LinuxDOInviteAvailable).
 		Updates(map[string]any{"status": LinuxDOInviteUsed, "used_at": now, "used_linuxdo_id": user.LinuxDOId})
 	if result.Error != nil {
+		if linuxDOInviteClaimConflict(result.Error) {
+			return ErrLinuxDOAlreadyRegistered
+		}
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
@@ -148,4 +169,14 @@ func RegisterLinuxDOUserWithInviteWithTx(tx *gorm.DB, user *User, code, affiliat
 		return err
 	}
 	return tx.Model(&LinuxDOInvite{}).Where("code_hash = ? AND status = ? AND used_linuxdo_id = ?", linuxDOInviteHash(code), LinuxDOInviteUsed, user.LinuxDOId).Update("used_by", user.Id).Error
+}
+
+func linuxDOInviteClaimConflict(err error) bool {
+	var sqliteErr *sqlitedriver.Error
+	var mysqlErr *mysql.MySQLError
+	var postgresErr *pgconn.PgError
+	return errors.Is(err, gorm.ErrDuplicatedKey) ||
+		(errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite.SQLITE_CONSTRAINT_UNIQUE) ||
+		(errors.As(err, &mysqlErr) && mysqlErr.Number == 1062) ||
+		(errors.As(err, &postgresErr) && postgresErr.Code == "23505")
 }

@@ -1287,6 +1287,40 @@ func TestLinuxDOInviteRegistrationAndReplay(t *testing.T) {
 	assert.Equal(t, user.Id, existing.Id)
 }
 
+func TestLinuxDOInviteAllowsNewCodeAfterPermanentAccountDeletion(t *testing.T) {
+	creator := setupLinuxDOInviteTest(t)
+	codes, err := model.GenerateLinuxDOInvites(creator.Id, 2)
+	require.NoError(t, err)
+	const subject = "103"
+	response, result := submitLinuxDORegistrationTest(t, issueLinuxDORegistrationTestFlow(t, subject, 2, ""), codes[0].Code)
+	require.True(t, result.Success, response.Body.String())
+	var deletedUser model.User
+	require.NoError(t, model.DB.Where("linux_do_id = ?", subject).First(&deletedUser).Error)
+	require.NoError(t, model.DB.Delete(&deletedUser).Error)
+	token := issueLinuxDORegistrationTestFlow(t, subject, 2, "")
+	_, result = submitLinuxDORegistrationTest(t, token, codes[1].Code)
+	require.False(t, result.Success)
+	assert.Equal(t, model.ErrLinuxDOAlreadyRegistered.Error(), result.Message)
+
+	require.NoError(t, model.DB.Unscoped().Delete(&deletedUser).Error)
+
+	_, result = submitLinuxDORegistrationTest(t, token, codes[0].Code)
+	require.False(t, result.Success)
+	assert.Equal(t, model.ErrLinuxDOInviteUnavailable.Error(), result.Message)
+	response, result = submitLinuxDORegistrationTest(t, token, codes[1].Code)
+	require.True(t, result.Success, response.Body.String())
+
+	var previous, replacement model.LinuxDOInvite
+	require.NoError(t, model.DB.First(&previous, codes[0].Id).Error)
+	require.NoError(t, model.DB.First(&replacement, codes[1].Id).Error)
+	assert.Equal(t, model.LinuxDOInviteUsed, previous.Status)
+	assert.Equal(t, deletedUser.Id, previous.UsedBy)
+	assert.NotZero(t, previous.UsedAt)
+	assert.Equal(t, model.LinuxDOInviteUsed, replacement.Status)
+	require.NotNil(t, replacement.UsedLinuxDOID)
+	assert.Equal(t, subject, *replacement.UsedLinuxDOID)
+}
+
 func TestLinuxDOInviteFailuresPreserveCodeAndAuthorization(t *testing.T) {
 	creator := setupLinuxDOInviteTest(t)
 	for _, failure := range []string{"missing", "invalid", "disabled", "expired", "wrong-purpose", "low-level", "register-disabled", "provider-disabled", "duplicate-identity", "insert-failed"} {
