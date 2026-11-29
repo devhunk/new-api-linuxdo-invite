@@ -55,11 +55,12 @@ jobs:
             go.sum
             relaykit/go.sum
             tokenkit/go.sum
+            pluginkit/go.sum
       - name: Create frontend embed placeholder
         run: mkdir -p web/dist && touch web/dist/index.html
-      - name: Vet and build all three Go modules independently
+      - name: Vet and build all Go modules independently
         run: |
-          for module in . relaykit tokenkit; do
+          for module in . relaykit tokenkit pluginkit; do
             (cd "$module" && go vet ./... && go build ./...)
           done
       - name: Run standard root and module regression suite
