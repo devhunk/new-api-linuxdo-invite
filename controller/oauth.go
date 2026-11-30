@@ -348,8 +348,6 @@ func handleOAuthLogin(c *gin.Context, provider oauth.Provider, oauthUser *oauth.
 			common.ApiErrorT(c, "Email address is already in use")
 		case *OAuthLegacyBindingNotConfirmedError:
 			common.ApiErrorT(c, "This {{provider}} account cannot be linked to an existing account automatically, please sign in or register another way and then link {{provider}} in account settings", providerParams(provider.GetName()))
-		case *oauth.TrustLevelError:
-			handleOAuthError(c, err)
 		default:
 			writeSecurityOperationError(c, err)
 		}
@@ -504,10 +502,7 @@ func findOrCreateOAuthUser(c *gin.Context, provider oauth.Provider, oauthUser *o
 	}
 
 	if provider.ProviderUserIDColumn() == "linux_do_id" {
-		trustLevel, _ := oauthUser.Extra["trust_level"].(int)
-		if trustLevel < common.LinuxDOMinimumTrustLevel {
-			return nil, nil, &oauth.TrustLevelError{Required: common.LinuxDOMinimumTrustLevel, Current: trustLevel}
-		}
+		return nil, nil, &linuxDORegistrationRequiredError{}
 	}
 
 	// Set up new user
