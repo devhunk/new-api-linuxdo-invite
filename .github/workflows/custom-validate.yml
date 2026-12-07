@@ -80,6 +80,12 @@ jobs:
           for dialect in sqlite mysql postgres; do
             TEST_SECURITY_DIALECT="$dialect" go test ./controller -run '^TestLinuxDOInvite' -count=1 -v
           done
+      - name: Exercise temporary suspensions on SQLite, MySQL and PostgreSQL
+        run: |
+          go test ./model -run '^TestContentGuardSuspensionDatabaseMatrix$' -count=1 -v
+          for dialect in sqlite mysql postgres; do
+            TEST_MANAGE_USER_DIALECT="$dialect" go test ./controller -run '^TestManageUserLiftTemporarySuspensionRequiresBoundProof$' -count=1 -v
+          done
       - name: Exercise CNY persistence on SQLite, MySQL and PostgreSQL
         run: go test ./controller -run '^TestCNYTopUpDatabaseMatrix$' -count=1 -v
       - name: Exercise public site totals on SQLite, MySQL and PostgreSQL

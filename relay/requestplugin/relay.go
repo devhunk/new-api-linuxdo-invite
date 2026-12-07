@@ -487,6 +487,7 @@ func settle(c *gin.Context, outcome Outcome) *types.NewAPIError {
 		}
 	}
 	if rejected := outcome.Rejected; rejected != nil {
+		recordContentGuardRejection(c, outcome)
 		service.RequestPolicy(c).AddEvent(service.PolicyEvent{ErrorCode: string(types.ErrorCodeRequestRejected), ErrorSource: "local", Decision: service.PolicyDecision{Action: "stop", Reason: "local_rejection", Source: "plugin"}, Health: "unchanged"})
 		message := rejected.Message
 		if message == "" {

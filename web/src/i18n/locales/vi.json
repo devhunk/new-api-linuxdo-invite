@@ -2737,6 +2737,7 @@
     "Failed to load setup status": "Không thể tải trạng thái thiết lập",
     "Failed to load SGLang status": "Không thể tải trạng thái SGLang",
     "Failed to load tag data": "Không thể tải dữ liệu thẻ",
+    "Failed to lift temporary suspension": "Không thể gỡ đình chỉ tạm thời",
     "Failed to load users": "Không thể tải người dùng",
     "Failed to load vendor": "Không thể tải nhà cung cấp",
     "Failed to load vendors": "Không thể tải nhà cung cấp",
@@ -7521,6 +7522,7 @@
     "Verify to demote user": "Xác minh để giáng cấp người dùng",
     "Verify to disable user": "Xác minh để vô hiệu hóa người dùng",
     "Verify to enable user": "Xác minh để kích hoạt người dùng",
+    "Verify to lift temporary suspension": "Xác minh để gỡ đình chỉ tạm thời",
     "Verify to promote user": "Xác minh để thăng cấp người dùng",
     "Verify to reset 2FA": "Xác minh để đặt lại 2FA",
     "Verify to reset Passkey": "Xác minh để đặt lại Passkey",
@@ -7867,6 +7869,10 @@
     "Registered users": "Người dùng đã đăng ký",
     "Available models": "Mô hình khả dụng",
     "Updated at {{time}}": "Cập nhật lúc {{time}}",
+    "Temporarily suspended": "Tạm thời bị đình chỉ",
+    "Suspension expires": "Hết hạn đình chỉ",
+    "Lift temporary suspension": "Gỡ đình chỉ tạm thời",
+    "Temporary suspension lifted": "Đã gỡ đình chỉ tạm thời",
     "Temporarily unavailable": "Tạm thời không khả dụng",
     "Data may be out of date": "Dữ liệu có thể đã cũ"
   }

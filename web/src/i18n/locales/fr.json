@@ -2737,6 +2737,7 @@
     "Failed to load setup status": "Échec du chargement de l'état de configuration",
     "Failed to load SGLang status": "Échec du chargement de l’état de SGLang",
     "Failed to load tag data": "Échec du chargement des données de tags",
+    "Failed to lift temporary suspension": "Échec de la levée de la suspension temporaire",
     "Failed to load users": "Échec du chargement des utilisateurs",
     "Failed to load vendor": "Impossible de charger le fournisseur",
     "Failed to load vendors": "Échec du chargement des fournisseurs",
@@ -7521,6 +7522,7 @@
     "Verify to demote user": "Vérifier pour rétrograder l’utilisateur",
     "Verify to disable user": "Vérifier pour désactiver l’utilisateur",
     "Verify to enable user": "Vérifier pour activer l’utilisateur",
+    "Verify to lift temporary suspension": "Vérifier pour lever la suspension temporaire",
     "Verify to promote user": "Vérifier pour promouvoir l’utilisateur",
     "Verify to reset 2FA": "Vérifier pour réinitialiser la 2FA",
     "Verify to reset Passkey": "Vérifier pour réinitialiser le Passkey",
@@ -7867,6 +7869,10 @@
     "Registered users": "Utilisateurs inscrits",
     "Available models": "Modèles disponibles",
     "Updated at {{time}}": "Mis à jour à {{time}}",
+    "Temporarily suspended": "Suspendu temporairement",
+    "Suspension expires": "Fin de la suspension",
+    "Lift temporary suspension": "Lever la suspension temporaire",
+    "Temporary suspension lifted": "Suspension temporaire levée",
     "Temporarily unavailable": "Temporairement indisponible",
     "Data may be out of date": "Les données sont peut-être obsolètes"
   }

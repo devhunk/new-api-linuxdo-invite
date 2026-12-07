@@ -4,6 +4,7 @@
 # Errors returned to AI clients
 common.database_error: "資料庫出錯，請聯繫管理員"
 auth.user_banned: "使用者已被封禁"
+auth.user_suspended: "此帳號已被暫時停權"
 token.get_info_failed: "獲取令牌資訊失敗，請稍後重試"
 token.invalid: "無效的令牌"
 token.not_provided: "未提供令牌"

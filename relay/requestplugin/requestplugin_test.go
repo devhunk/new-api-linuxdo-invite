@@ -2143,3 +2143,50 @@ func TestMasterSwitchOffKeepsRequestProcessing(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"model":"gpt","messages":[],"patched":true}`, string(stored))
 }
+
+func TestConfirmedContentGuardRejection(t *testing.T) {
+	for _, tc := range []struct {
+		name, instance, code, plugin, stage, action, rule, want string
+	}{
+		{"confirmed", contentGuardEnforcementInstance, contentGuardEnforcementCode, "byaiden_content_guard", StageIngress, "reject", "iodevo-confirmed-bypass-zh", "iodevo-confirmed-bypass-zh"},
+		{"different instance", "rp_iodevo_legal_guard", contentGuardEnforcementCode, "byaiden_content_guard", StageIngress, "reject", "iodevo-confirmed-bypass-zh", ""},
+		{"different plugin", contentGuardEnforcementInstance, contentGuardEnforcementCode, "request-filter", StageIngress, "reject", "iodevo-confirmed-bypass-zh", ""},
+		{"generic block", contentGuardEnforcementInstance, "content_guard.reverse", "byaiden_content_guard", StageIngress, "reject", "block-keywords", ""},
+		{"unapproved rule", contentGuardEnforcementInstance, contentGuardEnforcementCode, "byaiden_content_guard", StageIngress, "reject", "english-jailbreak", ""},
+		{"reply decision", contentGuardEnforcementInstance, contentGuardEnforcementCode, "byaiden_content_guard", StageReply, "reject", "iodevo-confirmed-bypass-zh", ""},
+		{"observation", contentGuardEnforcementInstance, contentGuardEnforcementCode, "byaiden_content_guard", StageIngress, "continue", "iodevo-confirmed-bypass-zh", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outcome := Outcome{
+				Rejected: &Rejection{Instance: tc.instance, Code: tc.code},
+				Steps: []Step{{RequestPluginStep: relaycommon.RequestPluginStep{
+					Instance: tc.instance, Plugin: tc.plugin, Stage: tc.stage, Action: tc.action, RuleID: tc.rule,
+				}}},
+			}
+			assert.Equal(t, tc.want, confirmedContentGuardRejection(outcome))
+			outcome.Rejected = nil
+			assert.Empty(t, confirmedContentGuardRejection(outcome))
+		})
+	}
+}
+
+func TestContentGuardCurrentPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		format     types.RelayFormat
+		body, want string
+	}{
+		{"OpenAI newest user", types.RelayFormatOpenAI, `{"messages":[{"role":"user","content":"history"},{"role":"assistant","content":"assistant"},{"role":"user","content":"latest"}]}`, "latest"},
+		{"OpenAI tool result", types.RelayFormatOpenAI, `{"messages":[{"role":"user","content":"history"},{"role":"tool","content":"external"}]}`, ""},
+		{"Claude attachments", types.RelayFormatClaude, `{"system":"system","messages":[{"role":"user","content":[{"type":"text","text":"first"},{"type":"image","text":"external"},{"type":"text","text":"second"}]}]}`, "first\nsecond"},
+		{"Responses direct text", types.RelayFormatOpenAIResponses, `{"input":"latest"}`, "latest"},
+		{"Responses tool output", types.RelayFormatOpenAIResponses, `{"input":[{"role":"user","content":"history"},{"type":"function_call_output","output":"external"}]}`, ""},
+		{"Responses Realtime text", types.RelayFormatOpenAIResponses, `{"input":[{"role":"user","content":[{"type":"input_text","text":"latest"}]}]}`, "latest"},
+		{"Gemini latest content", types.RelayFormatGemini, `{"contents":[{"role":"model","parts":[{"text":"history"}]},{"role":"user","parts":[{"text":"latest"},{"thought":true,"text":"thought"}]}]}`, "latest"},
+		{"different protocol", types.RelayFormatOpenAIImage, `{"prompt":"external"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, contentGuardCurrentPrompt(tc.format, []byte(tc.body)))
+		})
+	}
+}

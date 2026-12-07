@@ -443,7 +443,15 @@ type change struct {
 // class names the failure for the audit.
 func (p *Plan) runInstance(ctx context.Context, call Call, instance *request_plugin_setting.Instance, plugin *jsplugin.LoadedPlugin, body []byte, headers []requestpatch.Effect) (change, string, error) {
 	view, media := body, []inlineMedia(nil)
-	if call.form == nil {
+	enforcement := call.Stage == StageIngress && instance.ID == contentGuardEnforcementInstance && instance.Plugin == "byaiden_content_guard"
+	if enforcement {
+		prompt := contentGuardCurrentPrompt(types.RelayFormat(call.Format), body)
+		if prompt == "" {
+			return change{body: body}, "", nil
+		}
+		view, _ = common.Marshal(map[string]string{"prompt": prompt})
+		call.form = nil
+	} else if call.form == nil {
 		view, media = scanMedia(body)
 	}
 	request := jsplugin.TransformRequest{Body: view, Summary: call.Summary, Form: call.form != nil}
@@ -500,7 +508,7 @@ func (p *Plan) runInstance(ctx context.Context, call Call, instance *request_plu
 		next.reject = &result
 		return next, "", nil
 	}
-	if len(result.Effects) == 0 {
+	if enforcement || len(result.Effects) == 0 {
 		return next, "", nil
 	}
 	// Decoding refuses an effect the stage does not allow.

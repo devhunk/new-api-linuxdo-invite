@@ -26,6 +26,7 @@ import {
   ArrowDown,
   KeyRound,
   ShieldAlert,
+  ShieldCheck,
   Link2,
   CreditCard,
 } from 'lucide-react'
@@ -50,12 +51,14 @@ import type { AdminUserManageAction } from '@/features/auth/secure-verification'
 import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { manageUser, resetUserPasskey, resetUserTwoFA } from '../api'
 import {
   USER_STATUS,
   USER_ROLE,
   ERROR_MESSAGES,
+  getActiveSuspensionUntil,
   isUserDeleted,
 } from '../constants'
 import { getUserActionMessage } from '../lib'
@@ -68,6 +71,7 @@ const MANAGE_ACTION_TITLES: Record<AdminUserManageAction, string> = {
   enable: 'Verify to enable user',
   promote: 'Verify to promote user',
   demote: 'Verify to demote user',
+  lift_suspension: 'Verify to lift temporary suspension',
 }
 
 interface DataTableRowActionsProps {
@@ -77,6 +81,7 @@ interface DataTableRowActionsProps {
 export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const user = row.original
+  const viewerRole = useAuthStore((state) => state.auth.user?.role ?? 0)
   const {
     setOpen,
     setCurrentRow,
@@ -116,7 +121,12 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         toast.success(t(getUserActionMessage(action)))
         triggerRefresh()
       } else {
-        handleServerError(result, t('Failed to {{action}} user', { action }))
+        handleServerError(
+          result,
+          action === 'lift_suspension'
+            ? t('Failed to lift temporary suspension')
+            : t('Failed to {{action}} user', { action })
+        )
       }
     } catch (error) {
       handleServerError(
@@ -187,6 +197,10 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const isDisabled = user.status === USER_STATUS.DISABLED
   const isAdmin = user.role >= USER_ROLE.ADMIN
   const isRoot = user.role === USER_ROLE.ROOT
+  const canLiftSuspension =
+    viewerRole >= USER_ROLE.ADMIN &&
+    viewerRole > user.role &&
+    getActiveSuspensionUntil(user) !== undefined
 
   if (isUserDeleted(user)) {
     return null
@@ -229,6 +243,15 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             {t('Disable')}
             <DropdownMenuShortcut>
               <PowerOff size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+
+        {canLiftSuspension && (
+          <DropdownMenuItem onClick={() => handleManage('lift_suspension')}>
+            {t('Lift temporary suspension')}
+            <DropdownMenuShortcut>
+              <ShieldCheck size={16} />
             </DropdownMenuShortcut>
           </DropdownMenuItem>
         )}

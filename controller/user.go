@@ -162,7 +162,7 @@ func setupLogin(user *model.User, migration *service.LegacyGitHubMigration, c *g
 }
 
 func setupLoginAtAuthVersion(user *model.User, expectedAuthVersion int64, c *gin.Context) {
-	if user == nil || user.Id <= 0 || user.Status != common.UserStatusEnabled {
+	if user == nil || user.Id <= 0 || user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() {
 		common.ApiErrorT(c, "User has been banned")
 		return
 	}
@@ -1126,6 +1126,8 @@ func ManageUser(c *gin.Context) {
 		}
 	case "enable":
 		user.Status = common.UserStatusEnabled
+	case "lift_suspension":
+		// The same step-up proof and target role checks protect this action.
 	case "delete":
 		if user.Role == common.RoleRootUser {
 			common.ApiErrorT(c, "Cannot delete super administrator account")
@@ -1186,7 +1188,17 @@ func ManageUser(c *gin.Context) {
 	if authorization == nil {
 		return
 	}
-	if req.Action == "demote" {
+	if req.Action == "lift_suspension" {
+		if err := model.ClearContentGuardSuspension(user.Id, myRole); err != nil {
+			if errors.Is(err, model.ErrContentGuardSuspensionPermission) {
+				common.ApiErrorT(c, "No permission to update users of same or higher permission level")
+			} else {
+				common.ApiError(c, err)
+			}
+			return
+		}
+		user.SuspendedUntil = 0
+	} else if req.Action == "demote" {
 		if err := model.DB.Transaction(func(tx *gorm.DB) error {
 			if err := user.UpdateWithTx(tx, false); err != nil {
 				return err
@@ -1229,8 +1241,9 @@ func ManageUser(c *gin.Context) {
 		"verification_method": authorization.Method,
 	})
 	clearUser := model.User{
-		Role:   user.Role,
-		Status: user.Status,
+		Role:           user.Role,
+		Status:         user.Status,
+		SuspendedUntil: user.SuspendedUntil,
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

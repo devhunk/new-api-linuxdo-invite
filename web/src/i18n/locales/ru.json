@@ -2737,6 +2737,7 @@
     "Failed to load setup status": "Не удалось загрузить статус настройки",
     "Failed to load SGLang status": "Не удалось загрузить состояние SGLang",
     "Failed to load tag data": "Не удалось загрузить данные тегов",
+    "Failed to lift temporary suspension": "Не удалось снять временную блокировку",
     "Failed to load users": "Не удалось загрузить пользователей",
     "Failed to load vendor": "Не удалось загрузить поставщика",
     "Failed to load vendors": "Не удалось загрузить поставщиков",
@@ -7521,6 +7522,7 @@
     "Verify to demote user": "Подтвердить для понижения пользователя",
     "Verify to disable user": "Подтвердить для отключения пользователя",
     "Verify to enable user": "Подтвердить для включения пользователя",
+    "Verify to lift temporary suspension": "Подтвердить снятие временной блокировки",
     "Verify to promote user": "Подтвердить для повышения пользователя",
     "Verify to reset 2FA": "Подтвердить для сброса 2FA",
     "Verify to reset Passkey": "Подтвердить для сброса Passkey",
@@ -7867,6 +7869,10 @@
     "Registered users": "Зарегистрированные пользователи",
     "Available models": "Доступные модели",
     "Updated at {{time}}": "Обновлено в {{time}}",
+    "Temporarily suspended": "Временно заблокирован",
+    "Suspension expires": "Окончание блокировки",
+    "Lift temporary suspension": "Снять временную блокировку",
+    "Temporary suspension lifted": "Временная блокировка снята",
     "Temporarily unavailable": "Временно недоступно",
     "Data may be out of date": "Данные могут быть устаревшими"
   }

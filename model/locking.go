@@ -23,3 +23,17 @@ func lockForUpdate(tx *gorm.DB) *gorm.DB {
 	}
 	return tx.Clauses(clause.Locking{Strength: "UPDATE"})
 }
+
+func lockUserForAuthWrite(tx *gorm.DB, userID int, columns ...string) (User, error) {
+	var user User
+	// The default SQLite DSN already begins an immediate transaction. A custom
+	// deferred DSN also needs a write before the read to avoid a stale snapshot.
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+		if err := tx.Model(&User{}).Where("id = ?", userID).
+			UpdateColumn("auth_version", gorm.Expr("auth_version")).Error; err != nil {
+			return user, err
+		}
+	}
+	err := lockForUpdate(tx).Select(columns).First(&user, userID).Error
+	return user, err
+}

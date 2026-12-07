@@ -97,7 +97,7 @@ func WeChatAuth(c *gin.Context) {
 		}
 	}
 
-	if user.Status != common.UserStatusEnabled {
+	if user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() {
 		common.ApiErrorT(c, "User has been banned")
 		return
 	}

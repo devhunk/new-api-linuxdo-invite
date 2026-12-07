@@ -146,7 +146,7 @@ export async function deleteUser(
 }
 
 /**
- * Manage user (promote, demote, enable, disable, delete); requires an
+ * Change a user's status or role, lift a suspension, or delete the account. Requires an
  * `admin.user.manage` proof (`admin.user.delete` for deletion)
  */
 export async function manageUser(
