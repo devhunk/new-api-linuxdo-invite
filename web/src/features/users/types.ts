@@ -53,6 +53,7 @@ export const userSchema = z.object({
   inviter_id: z.number().optional(),
   linux_do_id: z.string().optional(),
   status: userStatusSchema,
+  suspended_until: z.number().int().nonnegative().optional(),
   role: userRoleSchema,
   created_at: z.number().optional(),
   updated_at: z.number().optional(),
@@ -133,6 +134,7 @@ export type ManageUserAction =
   | 'demote'
   | 'enable'
   | 'disable'
+  | 'lift_suspension'
   | 'delete'
   | 'add_quota'
 

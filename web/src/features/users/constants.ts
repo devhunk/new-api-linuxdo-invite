@@ -28,6 +28,17 @@ export const isUserDeleted = (user: UserType): boolean => {
   return user.DeletedAt != null
 }
 
+export function getActiveSuspensionUntil(user: UserType): number | undefined {
+  const until = user.suspended_until
+  if (
+    until !== undefined &&
+    until * 1000 > Date.now() &&
+    !isUserDeleted(user)
+  ) {
+    return until
+  }
+}
+
 // ============================================================================
 // User Status Configuration
 // ============================================================================

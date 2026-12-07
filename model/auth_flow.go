@@ -112,7 +112,7 @@ func ValidateAuthSessionWithTx(tx *gorm.DB, identity AuthSessionIdentity) error 
 	if err := lockForUpdate(tx).First(&user, identity.UserID).Error; err != nil {
 		return err
 	}
-	if user.Status != common.UserStatusEnabled || user.AuthVersion != identity.UserAuthVersion {
+	if user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() || user.AuthVersion != identity.UserAuthVersion {
 		return ErrUserSessionInactive
 	}
 	var session UserSession

@@ -20,11 +20,14 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { ActivityTimeCell } from '@/components/activity-time-cell'
+import {
+  ActivityTimeCell,
+  TimestampCell,
+} from '@/components/activity-time-cell'
 import { BadgeCell } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
 import { LongText } from '@/components/long-text'
-import { StatusBadge } from '@/components/status-badge'
+import { StatusBadge, type StatusVariant } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -40,6 +43,7 @@ import {
   USER_STATUS,
   USER_STATUSES,
   USER_ROLES,
+  getActiveSuspensionUntil,
   isUserDeleted,
 } from '../constants'
 import type { User } from '../types'
@@ -146,6 +150,9 @@ export function useUsersColumns(): ColumnDef<User>[] {
         cell: ({ row }) => {
           const user = row.original
           const requestCount = user.request_count
+          const suspendedUntil = getActiveSuspensionUntil(user)
+          const isTemporarilySuspended =
+            user.status === USER_STATUS.ENABLED && suspendedUntil !== undefined
 
           const statusConfig = isUserDeleted(user)
             ? USER_STATUSES[USER_STATUS.DELETED]
@@ -155,31 +162,54 @@ export function useUsersColumns(): ColumnDef<User>[] {
             return null
           }
 
+          let variant: StatusVariant = statusConfig.variant
+          if (isTemporarilySuspended) {
+            variant = 'warning'
+          } else if (isUserDeleted(user)) {
+            variant = 'neutral'
+          }
+
           return (
-            <Tooltip>
-              <TooltipTrigger render={<div className='-ml-1.5 cursor-help' />}>
-                <StatusBadge
-                  label={t(statusConfig.labelKey)}
-                  variant={
-                    isUserDeleted(user) ? 'neutral' : statusConfig.variant
-                  }
-                  copyable={false}
-                  className='font-normal'
-                />
-              </TooltipTrigger>
-              <TooltipContent>
-                <p className='text-xs'>
-                  {t('Requests:')} {requestCount.toLocaleString()}
-                </p>
-              </TooltipContent>
-            </Tooltip>
+            <div>
+              <Tooltip>
+                <TooltipTrigger
+                  render={<div className='-ml-1.5 cursor-help' />}
+                >
+                  <StatusBadge
+                    label={
+                      isTemporarilySuspended
+                        ? t('Temporarily suspended')
+                        : t(statusConfig.labelKey)
+                    }
+                    variant={variant}
+                    copyable={false}
+                    className='font-normal'
+                  />
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p className='text-xs'>
+                    {t('Requests:')} {requestCount.toLocaleString()}
+                  </p>
+                </TooltipContent>
+              </Tooltip>
+              {suspendedUntil !== undefined && (
+                <div className='text-muted-foreground text-xs'>
+                  <span className='sr-only'>{t('Suspension expires')}</span>
+                  <TimestampCell
+                    timestamp={suspendedUntil}
+                    format='absolute'
+                    justNowLabel={t('Just now')}
+                  />
+                </div>
+              )}
+            </div>
           )
         },
         filterFn: (row, id, value) => {
           return value.includes(String(row.getValue(id)))
         },
         enableSorting: false,
-        size: 120,
+        size: 172,
         meta: { mobileBadge: true },
       },
       {

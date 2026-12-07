@@ -371,7 +371,7 @@ func PasskeyLoginFinish(c *gin.Context) {
 			return nil, fmt.Errorf("failed to load the passkey user: %w", err)
 		}
 
-		if user.Status != common.UserStatusEnabled {
+		if user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() {
 			return nil, model.ErrUserSessionInactive
 		}
 
@@ -406,7 +406,7 @@ func PasskeyLoginFinish(c *gin.Context) {
 		return
 	}
 
-	if modelUser.Status != common.UserStatusEnabled {
+	if modelUser.Status != common.UserStatusEnabled || modelUser.SuspendedUntil > common.GetTimestamp() {
 		common.ApiErrorT(c, "This user account is disabled.")
 		return
 	}
@@ -633,7 +633,7 @@ func getAuthenticatedUser(c *gin.Context) (*model.User, error) {
 	if err != nil {
 		return nil, err
 	}
-	if user.Status != common.UserStatusEnabled {
+	if user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() {
 		return nil, model.ErrUserSessionInactive
 	}
 	return user, nil

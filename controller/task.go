@@ -277,7 +277,7 @@ func getTaskForArtifactRequest(c *gin.Context, taskID string) (*model.Task, bool
 			return task, exists, err
 		}
 		owner, err := model.GetUserCache(task.UserId)
-		if err != nil || owner == nil || owner.Status != common.UserStatusEnabled {
+		if err != nil || owner == nil || owner.Status != common.UserStatusEnabled || owner.SuspendedUntil > common.GetTimestamp() {
 			return nil, false, err
 		}
 		return task, true, nil

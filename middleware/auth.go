@@ -58,7 +58,7 @@ func authHelper(c *gin.Context, minRole int) {
 		writeDashboardAuthError(c, err)
 		return
 	}
-	if user.Status != common.UserStatusEnabled {
+	if user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() {
 		abortWithWebMessage(c, http.StatusUnauthorized, "AUTH_USER_DISABLED", common.NewMessage("User has been banned"))
 		return
 	}
@@ -115,7 +115,7 @@ func TryUserAuth() func(c *gin.Context) {
 		var lookup *accessTokenLookup
 		if credentialKind == dashboardCredentialPAT {
 			lookup = requestAccessTokenLookup(c)
-			if user.Status != common.UserStatusEnabled || !enforceAccessTokenRoute(c, lookup, false) {
+			if user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() || !enforceAccessTokenRoute(c, lookup, false) {
 				credentialKind = dashboardCredentialUnmatched
 			}
 		}
@@ -518,7 +518,7 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 			c.Abort()
 			return
 		}
-		if userCache.Status != common.UserStatusEnabled {
+		if userCache.Status != common.UserStatusEnabled || userCache.SuspendedUntil > common.GetTimestamp() {
 			common.ApiErrorStatus(c, http.StatusForbidden, errors.New(common.TranslateMessage(c, i18n.MsgAuthUserBanned)))
 			c.Abort()
 			return
@@ -622,8 +622,11 @@ func TokenAuth() func(c *gin.Context) {
 				common.TranslateMessage(c, i18n.MsgDatabaseError))
 			return
 		}
-		userEnabled := userCache.Status == common.UserStatusEnabled
-		if !userEnabled {
+		if userCache.SuspendedUntil > common.GetTimestamp() {
+			abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthUserSuspended), types.ErrorCodeAccessDenied)
+			return
+		}
+		if userCache.Status != common.UserStatusEnabled {
 			abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
 			return
 		}

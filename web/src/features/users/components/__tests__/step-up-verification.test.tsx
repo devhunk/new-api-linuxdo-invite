@@ -24,6 +24,7 @@ import { useEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { User } from '../../types'
 import { DataTableRowActions } from '../data-table-row-actions'
@@ -104,6 +105,7 @@ async function completeTwoFactorVerification() {
 
 afterEach(() => {
   cleanup()
+  useAuthStore.getState().auth.reset()
   vi.restoreAllMocks()
 })
 
@@ -197,4 +199,68 @@ it('disabling a user from the row menu binds the proof to the user and action', 
     }),
     expect.anything()
   )
+})
+
+it('lifting an active suspension keeps manual enable separate and uses an action-bound proof', async () => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 10 })
+  const proof = mockVerification('admin.user.manage', 'lift-proof')
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url === '/api/verify') return proof
+    if (url === '/api/user/manage') return { data: { success: true } }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const manuallyDisabled = {
+    ...target,
+    status: 2,
+    suspended_until: Math.floor(Date.now() / 1000) + 600,
+  }
+  renderInProvider(
+    <DataTableRowActions row={{ original: manuallyDisabled } as Row<User>} />
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+  expect(await screen.findByRole('menuitem', { name: 'Enable' })).toBeVisible()
+  await userEvent.click(
+    screen.getByRole('menuitem', { name: 'Lift temporary suspension' })
+  )
+  expect(post).not.toHaveBeenCalledWith(
+    '/api/user/manage',
+    expect.anything(),
+    expect.anything()
+  )
+
+  await completeTwoFactorVerification()
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/user/manage',
+      { id: 2, action: 'lift_suspension' },
+      expect.objectContaining({
+        headers: { 'X-Security-Proof': 'lift-proof' },
+        singleUseAuthorization: true,
+      })
+    )
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/api/verify',
+    expect.objectContaining({
+      scope: 'admin.user.manage',
+      context: { user_id: 2, action: 'lift_suspension' },
+    }),
+    expect.anything()
+  )
+})
+
+it('omits the lift action after the temporary suspension expires', async () => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'root', role: 100 })
+  const expired = {
+    ...target,
+    suspended_until: Math.floor(Date.now() / 1000) - 1,
+  }
+  renderInProvider(
+    <DataTableRowActions row={{ original: expired } as Row<User>} />
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+  expect(await screen.findByRole('menuitem', { name: 'Disable' })).toBeVisible()
+  expect(
+    screen.queryByRole('menuitem', { name: 'Lift temporary suspension' })
+  ).not.toBeInTheDocument()
 })

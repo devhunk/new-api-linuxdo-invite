@@ -140,6 +140,46 @@ func CreateUserSession(session *UserSession) error {
 	return publishCreatedUserSession(session, cacheDeadline)
 }
 
+// CreateAuthorizedUserSession checks the current user generation under the
+// same lock as a suspension before persisting a dashboard login session.
+func CreateAuthorizedUserSession(session *UserSession) error {
+	if session == nil {
+		return ErrUserSessionInvalid
+	}
+	cacheDeadline := userSessionCacheDeadline()
+	if err := DB.Transaction(func(tx *gorm.DB) error {
+		user, err := lockUserForAuthWrite(tx, session.UserID, "id", "status", "auth_version", "suspended_until")
+		if err != nil {
+			return err
+		}
+		now := time.Now().Unix()
+		if user.Status != common.UserStatusEnabled || user.SuspendedUntil > now || user.AuthVersion != session.UserAuthVersion {
+			return ErrUserSessionInactive
+		}
+		return issueUserSessionWithTx(tx, session, now)
+	}); err != nil {
+		return err
+	}
+	return publishCreatedUserSession(session, cacheDeadline)
+}
+
+func issueUserSessionWithTx(tx *gorm.DB, session *UserSession, now int64) error {
+	var activeCount, issuanceCount int64
+	if err := tx.Model(&UserSession{}).Where("user_id = ? AND status = ? AND expires_at > ?", session.UserID, UserSessionStatusActive, now).Count(&activeCount).Error; err != nil {
+		return err
+	}
+	if activeCount >= int64(common.UserSessionActiveLimit) {
+		return ErrUserSessionLimit
+	}
+	if err := tx.Model(&UserSession{}).Where("user_id = ? AND created_at > ?", session.UserID, now-common.UserSessionIssuanceWindowSeconds).Count(&issuanceCount).Error; err != nil {
+		return err
+	}
+	if issuanceCount >= int64(common.UserSessionIssuanceLimit) {
+		return ErrUserSessionIssuanceLimit
+	}
+	return createUserSessionWithTx(tx, session)
+}
+
 func createUserSessionWithTx(tx *gorm.DB, session *UserSession) error {
 	now := time.Now().Unix()
 	if session == nil || session.SID == "" || session.UserID <= 0 || session.UserAuthVersion <= 0 || session.RefreshHash == "" || session.ExpiresAt <= now {

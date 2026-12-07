@@ -355,7 +355,7 @@ func handleOAuthLogin(c *gin.Context, provider oauth.Provider, oauthUser *oauth.
 	}
 
 	// 8. Check user status
-	if user.Status != common.UserStatusEnabled {
+	if user.Status != common.UserStatusEnabled || user.SuspendedUntil > common.GetTimestamp() {
 		common.ApiErrorT(c, "User has been banned")
 		return
 	}

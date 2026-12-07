@@ -50,7 +50,7 @@ const (
 
 // adminUserManageActions are the ManageUser actions that change a user's
 // status or role. Quota adjustments are not gated and deletion has its own scope.
-var adminUserManageActions = []string{"disable", "enable", "promote", "demote"}
+var adminUserManageActions = []string{"disable", "enable", "promote", "demote", "lift_suspension"}
 
 var (
 	ErrVerificationFailed         = errors.New("Verification failed. Please try again.")
@@ -372,7 +372,7 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 	if err != nil {
 		return nil, err
 	}
-	if state.Status != common.UserStatusEnabled || state.AuthVersion != identity.UserAuthVersion {
+	if state.Status != common.UserStatusEnabled || state.SuspendedUntil > common.GetTimestamp() || state.AuthVersion != identity.UserAuthVersion {
 		return nil, ErrAuthTokenInvalid
 	}
 	if scope == VerificationScopeChannelKeyRead && state.Role != common.RoleRootUser {

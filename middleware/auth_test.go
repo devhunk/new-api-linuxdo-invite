@@ -665,3 +665,50 @@ func TestApplyWebSocketSubprotocolAuthorizationReadsRepeatedHeaders(t *testing.T
 	assert.True(t, applyWebSocketSubprotocolAuthorization(header))
 	assert.Equal(t, "Bearer sk-later-field", header.Get("Authorization"))
 }
+
+func TestContentGuardSuspensionBlocksEveryRelayKey(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	require.NoError(t, i18n.Init())
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+
+	user := createMiddlewarePATUser(t, "suspended-key-owner", "suspended-key-owner-pat")
+	keyA, keyB := "guardownerkeyone", "guardownerkeytwo"
+	for _, key := range []string{keyA, keyB} {
+		require.NoError(t, model.DB.Create(&model.Token{
+			UserId: user.Id, Key: key, Name: key, Status: common.TokenStatusEnabled,
+			ExpiredTime: -1, UnlimitedQuota: true,
+		}).Error)
+	}
+	router := gin.New()
+	router.POST("/v1/chat/completions", TokenAuth(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	call := func(key string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		req.Header.Set("Authorization", "Bearer sk-"+key)
+		req.Header.Set("Accept-Language", "en")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		return res
+	}
+
+	now := time.Now().Unix()
+	for i := range 4 {
+		until, err := model.RecordContentGuardRejection(user.Id, fmt.Sprintf("rejection-%d", i), now)
+		require.NoError(t, err)
+		assert.Zero(t, until)
+	}
+	assert.Equal(t, http.StatusOK, call(keyA).Code)
+	until, err := model.RecordContentGuardRejection(user.Id, "fifth-rejection", now)
+	require.NoError(t, err)
+	require.Greater(t, until, now)
+	for _, key := range []string{keyA, keyB} {
+		res := call(key)
+		assert.Equal(t, http.StatusForbidden, res.Code)
+		assert.Contains(t, res.Body.String(), "temporarily suspended")
+	}
+
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).
+		Update("suspended_until", now-1).Error)
+	assert.Equal(t, http.StatusOK, call(keyB).Code)
+}

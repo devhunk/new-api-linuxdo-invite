@@ -724,3 +724,30 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 		})
 	}
 }
+
+func TestManageUserLiftTemporarySuspensionRequiresBoundProof(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{
+		Username: "suspended-target", Password: "password", Role: common.RoleCommonUser,
+		Status: common.UserStatusDisabled, SuspendedUntil: time.Now().Add(time.Hour).Unix(),
+	}
+	require.NoError(t, db.Create(&user).Error)
+	body := fmt.Sprintf(`{"id":%d,"action":"lift_suspension"}`, user.Id)
+	assert.NotContains(t, performManageUserRequest(t, body).Body.String(), `"success":true`)
+
+	identity, proof := manageUserProof(t, db, service.VerificationOperation{
+		Scope:   service.VerificationScopeAdminUserManage,
+		Context: []byte(fmt.Sprintf(`{"user_id":%d,"action":"lift_suspension"}`, user.Id)),
+	})
+	wrongAction := fmt.Sprintf(`{"id":%d,"action":"enable"}`, user.Id)
+	assert.NotContains(t, performVerifiedManageUserRequest(t, wrongAction, identity, proof).Body.String(), `"success":true`)
+	var stored model.User
+	require.NoError(t, db.First(&stored, user.Id).Error)
+	assert.Equal(t, user.SuspendedUntil, stored.SuspendedUntil)
+
+	assert.Contains(t, performVerifiedManageUserRequest(t, body, identity, proof).Body.String(), `"success":true`)
+	require.NoError(t, db.First(&stored, user.Id).Error)
+	assert.Zero(t, stored.SuspendedUntil)
+	assert.Equal(t, common.UserStatusDisabled, stored.Status)
+	assert.NotContains(t, performVerifiedManageUserRequest(t, body, identity, proof).Body.String(), `"success":true`)
+}
